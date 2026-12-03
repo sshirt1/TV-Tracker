@@ -100,6 +100,9 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid c
 .upd-group:last-child{border-bottom:0}
 .upd-line{display:flex;align-items:center;gap:8px;padding:3px 0 3px 12px;flex-wrap:wrap}
 .upd-line .grow{flex:1;min-width:200px}
+.tk-day{font-weight:600;margin:12px 0 3px;font-size:13px}
+.tkc{white-space:nowrap}
+.tkc .btn{margin-left:4px}
 details summary{cursor:pointer;font-weight:600;font-size:13px}
 .mt-row td{padding:5px 6px}
 .mt-row select{max-width:100%}.g-DNF{background:var(--panel2);color:var(--muted);font-style:italic}
@@ -639,20 +642,20 @@ function tvList() {
   const keyDate = s => s.archived ? '' : s.status === 'upcoming' ? (s.returnDate || '9998') : s.status === 'airing' && s.finaleDate ? s.finaleDate : '';
   const epKey = s => { if (s.epMode === 'date') return 'D' + (s.episode || ''); const p = epParse(s.episode); return p ? 'E' + String(p[0]).padStart(4, '0') + String(p[1]).padStart(4, '0') : ''; };
   const nm = (a, b) => cmpStr(sortName(a.name), sortName(b.name));
-  const val = { name: s => sortName(s.name), network: s => (s.network || '').toLowerCase(), status: s => String(Object.keys(STATUSES).indexOf(s.status)), key: keyDate, ep: epKey, updated: s => s.updatedAt || '' }[f.sort] || (s => sortName(s.name));
+  const val = { name: s => sortName(s.name), network: s => (s.network || '').toLowerCase(), status: s => String(Object.keys(STATUSES).indexOf(s.status)), key: keyDate, ep: epKey, left: s => { const t = traktFor(s); return t && t.left ? String(t.left) : ''; }, updated: s => s.updatedAt || '' }[f.sort] || (s => sortName(s.name));
   const dir = f.dir === 'desc' ? -1 : 1;
   // blanks (no key date, no episode) always sink to the bottom
   return l.sort((a, b) => { const x = val(a), y = val(b); if (!x !== !y) return x ? -1 : 1; return dir * cmpStr(x, y) || nm(a, b); });
 }
 function renderTV() {
   const f = ui.tv, active = db.shows.filter(s => !s.archived), list = tvList();
-  const chip = (v, label, n) => `<button class="chip ${f.status === v && f.view !== 'recs' ? 'on' : ''}" data-act="tvFilter" data-v="${v}">${label}<span class="n">${n}</span></button>`;
+  const chip = (v, label, n) => `<button class="chip ${f.status === v && !f.view ? 'on' : ''}" data-act="tvFilter" data-v="${v}">${label}<span class="n">${n}</span></button>`;
   const nets = [...new Set(db.shows.map(s => s.network || '(none)'))].sort(cmpStr);
   const showSoon = (f.status === 'active' || f.status === 'upcoming') && !f.q && !f.network && !f.fav;
   const showAttn = f.status === 'active' && !f.q;
   const th = (k, label) => `<th class="sortable" data-act="tvSort" data-v="${k}" title="Click to sort; click again to reverse">${label}${f.sort === k ? (f.dir === 'desc' ? ' ▾' : ' ▴') : ''}</th>`;
   return `<div class="toolbar">
-      <div class="chips">${chip('active', 'All active', active.length)}${Object.keys(STATUSES).map(k => chip(k, STATUSES[k], active.filter(s => s.status === k).length)).join('')}${chip('archived', 'Archived', db.shows.length - active.length)}<button class="chip ${f.view === 'recs' ? 'on' : ''}" data-act="tvView" data-v="recs" title="New and upcoming shows picked for you">✨ For you</button></div>
+      <div class="chips">${chip('active', 'All active', active.length)}${Object.keys(STATUSES).map(k => chip(k, STATUSES[k], active.filter(s => s.status === k).length)).join('')}${chip('archived', 'Archived', db.shows.length - active.length)}${traktOn() ? `<button class="chip ${f.view === 'next' ? 'on' : ''}" data-act="tvView" data-v="next" title="Shows with episodes left to watch (from Trakt)">▶ Up next<span class="n">${traktUpNext().length}</span></button>` : ''}<button class="chip ${f.view === 'recs' ? 'on' : ''}" data-act="tvView" data-v="recs" title="New and upcoming shows picked for you">✨ For you</button></div>
       ${f.status === 'archived' ? `<div class="chips">${[['', 'All archived'], ['completed', '✓ Completed'], ['dropped', '✕ Dropped']].map(([v, l]) => `<button class="chip ${f.arch === v ? 'on' : ''}" data-act="tvArch" data-v="${v}">${l}<span class="n">${db.shows.filter(x => x.archived && (!v || (x.archiveReason || 'completed') === v)).length}</span></button>`).join('')}</div>` : ''}
       <span class="spacer"></span>
       <button class="chip ${f.fav ? 'on' : ''}" data-act="tvFav" title="Show only favorites">★ Favorites<span class="n">${db.shows.filter(s => s.favorite && (f.status === 'archived' ? s.archived : !s.archived)).length}</span></button>
@@ -661,13 +664,13 @@ function renderTV() {
       <button class="btn primary" data-act="addShow">+ Add show</button>
     </div>
     <div class="grid2 ${ui.tv.netsHidden ? 'side-collapsed' : ''}"><div>
-      ${f.view === 'recs' ? tvRecsHtml() : `${showAttn ? attentionHtml() : ''}
+      ${f.view === 'recs' ? tvRecsHtml() : f.view === 'next' ? traktNextHtml() : `${showAttn ? attentionHtml() : ''}
       ${showSoon ? `<div class="card"><h3>Returning soon</h3>${soonHtml(upcomingShows())}</div>` : ''}
       <div class="card" style="padding:6px 8px">
-      ${list.length ? `<table class="tvt"><thead><tr>${th('name', 'Show')}${th('ep', 'Latest episode')}<th></th>${th('status', 'Status')}${th('key', 'Key date')}</tr></thead><tbody>
+      ${list.length ? `<table class="tvt"><thead><tr>${th('name', 'Show')}${th('ep', 'Latest episode')}<th></th>${traktOn() ? th('left', 'Watched <span class="muted" style="font-weight:400">(Trakt)</span>') : ''}${th('status', 'Status')}${th('key', 'Key date')}</tr></thead><tbody>
       ${list.map(s => `<tr>
         <td><button class="star ${s.favorite ? 'on' : ''}" data-act="toggleFav" data-id="${s.id}" title="${s.favorite ? 'Remove from favorites' : 'Add to favorites'}">${s.favorite ? '★' : '☆'}</button><span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span>${renewBadge(s)}${s.notes ? ` <span class="muted small" title="${esc(s.notes)}">📝</span>` : ''}<a class="watch" href="${esc(watchUrl(s).url)}" target="_blank" rel="noopener" title="${esc(watchUrl(s).label)}">▶</a></td>
-        <td class="ep">${epCell(s)}</td><td class="plus">${!s.archived && s.status === 'airing' ? plusBtn(s) : ''}</td>
+        <td class="ep">${epCell(s)}</td><td class="plus">${!s.archived && s.status === 'airing' ? plusBtn(s) : ''}</td>${traktOn() ? `<td class="small tkc">${traktCell(s)}</td>` : ''}
         <td>${s.archived ? `<span class="small">${s.archiveReason === 'dropped' ? '✕ Dropped' : '✓ Completed'}</span> <span class="muted small">${fmtDate((s.archivedAt || '').slice(0, 10))}</span>` : `<span class="status ro st-${s.status}" title="${esc(STATUS_HELP[s.status])}. Click the show name to change it.">${STATUSES[s.status]}</span>`}</td>
         <td class="small">${keyDateCell(s)}</td>
 
@@ -790,6 +793,7 @@ function renderComing() {
     ${k === 'all' || k === 'tv' ? attentionHtml() : ''}
     ${d.out.length ? `<div class="card"><h3>Out now <span class="sub">premiered, released, or available to watch at home</span></h3><div class="soon">${d.out.map(i => csRow(i, daysUntil(i.date) === 0 ? 'Today' : i.kind === 'movie' ? 'Available' : 'Out now')).join('')}</div></div>` : ''}
     <div class="card"><h3>Coming up <span class="sub">${d.future.length}</span></h3>${d.future.length ? `<div class="soon">${d.future.map(i => csRow(i)).join('')}</div>` : '<div class="empty">Nothing dated yet. Give an upcoming show a premiere date, a watchlist movie its at-home date, or a special its release date.</div>'}</div>
+    ${k === 'all' || k === 'tv' ? traktCalHtml() : ''}
     ${d.tba.length ? `<div class="card"><h3>Date TBA <span class="sub">${d.tba.length}</span></h3><div class="soon">${d.tba.map(i => csRow(i, 'TBA')).join('')}</div></div>` : ''}`;
 }
 
@@ -1024,7 +1028,7 @@ function renderUpdates() {
       <div class="toolbar" style="margin-top:10px"><button class="btn primary" data-act="saveMatches">Save matches &amp; check now</button><button class="btn" data-act="cancelMatches">Cancel</button></div>`;
   } else if (um.length) matchHtml = `<p style="margin-top:0">${um.length} active show${um.length > 1 ? 's aren’t' : ' isn’t'} linked to TVmaze yet: <span class="muted small">${um.slice(0, 12).map(x => esc(x.name)).join(', ')}${um.length > 12 ? '…' : ''}</span></p><button class="btn primary" data-act="findMatches">Find matches on TVmaze</button>`;
   else matchHtml = `<div class="muted small">All active shows are linked (${linked.length}).${db.shows.some(x => x.epMode === 'date' && !x.archived) ? ' Shows tracked by air date (like The Daily Show) are skipped.' : ''}</div>`;
-  return `<div class="toolbar"><div id="syncProg" class="small muted" style="flex:1;min-width:240px">${syncProgHtml()}</div><button class="btn primary" data-act="syncNow" ${SY.running ? 'disabled' : ''}>Check for updates now</button></div>
+  return traktCardHtml() + `<div class="toolbar"><div id="syncProg" class="small muted" style="flex:1;min-width:240px">${syncProgHtml()}</div><button class="btn primary" data-act="syncNow" ${SY.running ? 'disabled' : ''}>Check for updates now</button></div>
     <div class="card"><h3>Updates to review <span class="sub">${ups.length}</span></h3>
       ${ups.length ? `<div class="toolbar"><button class="btn sm" data-act="applyAll">Apply all ${ups.length}</button><button class="btn sm ghost" data-act="dismissAll">Dismiss all</button></div>${groupHtml}` : '<div class="empty">Nothing waiting. New premiere dates, episode counts, finale dates, renewals and movie release dates show up here for you to approve. Nothing changes until you click Apply.</div>'}</div>
     <div class="card"><h3>TV: linked to TVmaze <span class="sub">free, no account needed</span></h3>${matchHtml}
@@ -2153,6 +2157,288 @@ $('#importFile').addEventListener('change', async e => {
   if (!confirm(`Import “${f.name}”?\n\nIt contains ${data.shows.length} shows, ${data.movies.length} movies, ${data.comedians.length} comedians and will REPLACE what's here now (${db.shows.length} / ${db.movies.length} / ${db.comedians.length}).\n\nYour current data is backed up first, so you can restore it from Save & Backup.`)) return;
   await eventBackup('before-import'); replaceData(data); toast('Import complete');
 });
+/* ================= Trakt: what you've WATCHED (separate from "latest aired", which only you change) ================= */
+const TRAKT_ID = 'kMwfFTtD_nffyWLanrFVXERAaOQvR_SYV-yHJshY4aQ', TRAKT_API = 'https://api.trakt.tv', TRAKT_AUTH = 'https://auth.trakt.tv';
+const TS = { running: false, msg: '', err: '', refreshing: null, open: {} };
+const traktRedirect = () => location.hostname === 'localhost' ? location.origin + location.pathname : location.origin + '/';
+const traktCanConnect = () => location.protocol === 'https:' || location.hostname === 'localhost';
+function traktTok() { try { return JSON.parse(localStorage.getItem('mt-trakt') || 'null'); } catch { return null; } }
+function traktSetTok(t) {
+  try { if (t) localStorage.setItem('mt-trakt', JSON.stringify(t)); else localStorage.removeItem('mt-trakt'); } catch { }
+  if (typeof saveSettings === 'function') saveSettings({ trakt: t || null });
+}
+const traktOn = () => !!traktTok();
+const tkData = () => { const d = db.sync.trakt ||= {}; d.shows ||= {}; d.links ||= {}; d.ignore ||= {}; d.ext ||= {}; d.tried ||= {}; return d; };
+/* grab Trakt's sign-in reply from the address bar before anything else reads it */
+const TRAKT_CB = (() => {
+  try {
+    const u = new URL(location.href), code = u.searchParams.get('code'), st = u.searchParams.get('state');
+    if (code && st && st === sessionStorage.getItem('mt-trakt-state')) { history.replaceState(null, '', location.pathname); return { code }; }
+  } catch { }
+  return null;
+})();
+const b64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+async function traktConnect() {
+  if (!traktCanConnect()) return alert('Connect Trakt from the web app (your Netlify address), not this file.');
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(48))), state = b64url(crypto.getRandomValues(new Uint8Array(16)));
+  const challenge = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+  sessionStorage.setItem('mt-trakt-v', verifier); sessionStorage.setItem('mt-trakt-state', state);
+  location.href = `${TRAKT_AUTH}/oauth/authorize?response_type=code&client_id=${TRAKT_ID}&redirect_uri=${encodeURIComponent(traktRedirect())}&state=${state}&code_challenge=${challenge}&code_challenge_method=S256`;
+}
+async function traktTokenReq(body) {
+  const r = await fetch(TRAKT_AUTH + '/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_id: TRAKT_ID, redirect_uri: traktRedirect(), ...body }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error_description || j.error || 'HTTP ' + r.status); e.code = j.error; throw e; }
+  return { access: j.access_token, refresh: j.refresh_token, exp: (j.created_at || Math.floor(Date.now() / 1000)) + (j.expires_in || 604800) };
+}
+async function traktFinishConnect(code) {
+  const v = sessionStorage.getItem('mt-trakt-v'); sessionStorage.removeItem('mt-trakt-v'); sessionStorage.removeItem('mt-trakt-state');
+  try {
+    const t = await traktTokenReq({ code, code_verifier: v, grant_type: 'authorization_code' }); traktSetTok(t);
+    try { const st = await trakt('/users/settings'); t.user = st.user && (st.user.username || st.user.name); traktSetTok(t); } catch { }
+    TS.err = ''; toast('Trakt connected'); ui.tab = 'updates'; saveUi(); render(); traktSync(true);
+  } catch (e) { alert('Could not connect Trakt: ' + e.message); }
+}
+async function traktRefresh() {
+  if (TS.refreshing) return TS.refreshing;
+  return TS.refreshing = (async () => {
+    const t = traktTok(); if (!t) throw new Error('Trakt is not connected');
+    try { const n = await traktTokenReq({ refresh_token: t.refresh, grant_type: 'refresh_token' }); n.user = t.user; traktSetTok(n); return n; }
+    catch (e) {
+      // another device may have refreshed first (refresh tokens are single-use): pick up its new tokens
+      if (typeof cloudReloadSettings === 'function') { await cloudReloadSettings(); const t2 = traktTok(); if (t2 && t2.refresh !== t.refresh) return t2; }
+      if (e.code === 'invalid_grant') { TS.err = 'Your Trakt connection expired. Click “Connect Trakt” to sign in again.'; traktSetTok(null); }
+      throw e;
+    }
+  })().finally(() => { TS.refreshing = null; });
+}
+async function trakt(path, { method = 'GET', body } = {}) {
+  let t = traktTok(); if (!t) throw new Error('Trakt is not connected');
+  if (t.exp < Date.now() / 1000 + 3600) t = await traktRefresh();
+  const go = tok => fetch(TRAKT_API + path, { method, headers: { 'Content-Type': 'application/json', 'trakt-api-version': '2', 'trakt-api-key': TRAKT_ID, Authorization: 'Bearer ' + tok.access }, body: body ? JSON.stringify(body) : undefined });
+  let r = await go(t);
+  if (r.status === 401) { t = await traktRefresh(); r = await go(t); }
+  if (r.status === 429) { await sleep(1000 * (+(r.headers.get('Retry-After')) || 2)); r = await go(t); }
+  if (!r.ok) { const e = new Error('Trakt error ' + r.status); e.status = r.status; throw e; }
+  return r.status === 204 ? null : r.json();
+}
+function traktDisconnect() {
+  if (!confirm('Disconnect Trakt?\n\nNothing in your tracker changes, and nothing is removed from Trakt. The Watched column, Up next and episode calendar just disappear until you connect again.')) return;
+  const t = traktTok();
+  if (t) fetch(TRAKT_AUTH + '/oauth/revoke', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: t.access, client_id: TRAKT_ID }) }).catch(() => { });
+  traktSetTok(null); render(); toast('Trakt disconnected');
+}
+const tkProgHtml = () => TS.running ? `<span class="muted">${esc(TS.msg)}</span>` : '';
+const paintTrakt = () => document.querySelectorAll('.tkProg').forEach(el => el.innerHTML = tkProgHtml());
+const epCode = (s, e) => `S${s}E${e}`;
+const epGt = (a, b) => a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]);
+/** Pull watched history, progress and calendar from Trakt. Only db.sync.trakt is written: your own lists are never touched. */
+async function traktSync(manual) {
+  if (TS.running || !traktOn()) return;
+  Object.assign(TS, { running: true, msg: 'Reading your Trakt history…', err: '' }); paintTrakt();
+  const d = tkData();
+  try {
+    let act = null; try { act = await trakt('/sync/last_activities'); } catch { }
+    const actKey = act && act.episodes ? String(act.episodes.watched_at) : '';
+    const recent = d.at && Date.now() - new Date(d.at) < 6 * 3600e3;
+    if (manual || !recent || !actKey || actKey !== d.act || !Object.keys(d.shows).length) {
+      const w = await trakt('/sync/watched/shows?extended=full');
+      const shows = {};
+      for (const x of w || []) {
+        const sh = x.show || {}, ids = sh.ids || {}; if (!ids.trakt) continue;
+        let watched = 0, last = null;
+        for (const se of x.seasons || []) { if (!se.number) continue; for (const ep of se.episodes || []) { watched++; if (!last || epGt([se.number, ep.number], last)) last = [se.number, ep.number]; } }
+        const old = d.shows[ids.trakt] || {};
+        shows[ids.trakt] = { title: sh.title, year: sh.year, ids: { trakt: ids.trakt, slug: ids.slug, tvdb: ids.tvdb, imdb: ids.imdb, tmdb: ids.tmdb }, status: sh.status || '', network: sh.network || '', aired: sh.aired_episodes || 0, watched, left: Math.max(0, (sh.aired_episodes || 0) - watched), lastAt: x.last_watched_at || '', lastEp: last, next: old.next || null, pKey: old.pKey || '', pAt: old.pAt || '' };
+      }
+      d.shows = shows; d.act = actKey;
+      // link your shows to Trakt shows: same name first, then TVmaze's TVDB/IMDb ids
+      const byName = {};
+      Object.values(shows).forEach(t => { const k = normName(t.title); if (!byName[k] || (t.lastAt > byName[k].lastAt)) byName[k] = t; });
+      const linked = new Set(Object.values(d.links).filter(Boolean).map(String));
+      for (const s of db.shows) {
+        if (d.links[s.id] !== undefined && (d.links[s.id] === 0 || shows[d.links[s.id]])) continue;
+        const t = byName[normName(s.name)];
+        if (t && !linked.has(String(t.ids.trakt))) { d.links[s.id] = t.ids.trakt; linked.add(String(t.ids.trakt)); } else delete d.links[s.id];
+      }
+      const need = db.shows.filter(s => d.links[s.id] === undefined && s.tvmaze && s.tvmaze.id && d.tried[s.id] !== today()).slice(0, 40);
+      let i = 0;
+      for (const s of need) {
+        TS.msg = `Matching your shows with Trakt… ${++i} of ${need.length}`; paintTrakt();
+        try {
+          if (!d.ext[s.id]) { const m = await tvm(`/shows/${s.tvmaze.id}`); d.ext[s.id] = { tvdb: m.externals && m.externals.thetvdb, imdb: m.externals && m.externals.imdb }; await sleep(250); }
+          const e = d.ext[s.id], t = Object.values(shows).find(t => (e.tvdb && t.ids.tvdb === e.tvdb) || (e.imdb && t.ids.imdb === e.imdb));
+          if (t && !linked.has(String(t.ids.trakt))) { d.links[s.id] = t.ids.trakt; linked.add(String(t.ids.trakt)); } else d.tried[s.id] = today();
+        } catch { d.tried[s.id] = today(); }
+      }
+      // exact next episode for your linked shows (only the ones that changed)
+      const todo = db.shows.map(s => shows[d.links[s.id]]).filter(t => t && t.left > 0 && (t.pKey !== `${t.aired}|${t.watched}|${t.lastAt}` || !t.pAt || Date.now() - new Date(t.pAt) > 24 * 3600e3));
+      i = 0;
+      for (const t of todo) { TS.msg = `Checking what's next to watch… ${++i} of ${todo.length}`; paintTrakt(); try { await traktProgress(t); } catch (e) { if (e.status === 401) throw e; } await sleep(120); }
+      db.shows.forEach(s => { const t = shows[d.links[s.id]]; if (t && t.left === 0) t.next = null; });
+    }
+    if (manual || !d.cal || Date.now() - new Date(d.cal.at) > 6 * 3600e3) {
+      TS.msg = 'Loading the episode calendar…'; paintTrakt();
+      const c = await trakt(`/calendars/my/shows/${today()}/33?extended=full`);
+      d.cal = { at: nowIso(), items: (c || []).map(x => ({ at: x.first_aired, s: x.episode.season, e: x.episode.number, title: x.episode.title || '', type: x.episode.episode_type || '', show: x.show.title, tid: x.show.ids.trakt, net: x.show.network || '' })) };
+    }
+    d.at = nowIso();
+    mutate(() => { }, null);
+    if (manual) toast('Trakt is up to date');
+  } catch (e) { TS.err = TS.err || ('Could not reach Trakt: ' + e.message); console.warn(e); }
+  TS.running = false; render();
+}
+async function traktProgress(t) {
+  const p = await trakt(`/shows/${t.ids.trakt}/progress/watched?hidden=false&specials=false&count_specials=false`);
+  t.aired = p.aired || t.aired; t.watched = p.completed || 0; t.left = Math.max(0, t.aired - t.watched);
+  if (p.last_episode) t.lastEp = [p.last_episode.season, p.last_episode.number];
+  if (p.last_watched_at) t.lastAt = p.last_watched_at;
+  t.next = p.next_episode ? { s: p.next_episode.season, e: p.next_episode.number, title: p.next_episode.title || '', id: p.next_episode.ids.trakt } : null;
+  t.pKey = `${t.aired}|${t.watched}|${t.lastAt}`; t.pAt = nowIso();
+}
+const traktFor = s => { const d = db.sync.trakt; if (!d || !d.links) return null; const id = d.links[s.id]; return id ? d.shows[id] || null : null; };
+/** ✓ Watched: the ONLY thing ever sent to Trakt, and only when you click it. */
+async function traktMarkNext(showId) {
+  const s = findShow(showId), t = traktFor(s); if (!t || !t.next) return;
+  const ep = t.next, code = epCode(ep.s, ep.e);
+  try {
+    await trakt('/sync/history', { method: 'POST', body: { episodes: [{ ids: { trakt: ep.id }, watched_at: new Date().toISOString() }] } });
+    try { await traktProgress(t); } catch { }
+    mutate(() => { }, null);
+    toast(`${s.name} ${code} marked watched on Trakt`, async () => {
+      try { await trakt('/sync/history/remove', { method: 'POST', body: { episodes: [{ ids: { trakt: ep.id } }] } }); await traktProgress(t); mutate(() => { }, null); toast(`Removed ${code} from your Trakt history`); }
+      catch (e) { alert('Could not undo on Trakt: ' + e.message); }
+    });
+  } catch (e) { alert('Could not update Trakt: ' + e.message); }
+}
+function traktCell(s) {
+  const t = traktFor(s);
+  if (!t) return '<span class="muted" title="Not linked to a Trakt show (see Updates → Trakt)">—</span>';
+  const last = t.lastEp ? epCode(...t.lastEp) : '';
+  if (!t.watched) return `<span class="muted">Not started</span>`;
+  if (!t.left) return `<span style="color:var(--good)" title="Last watched ${esc(last)}">✓ Caught up</span>`;
+  return `<span title="Last watched ${esc(last)}">${esc(last)} · <b>${t.left} left</b></span>${t.next ? ` <button class="btn sm ghost" data-act="tkWatched" data-id="${s.id}" title="Mark ${esc(epCode(t.next.s, t.next.e))}${t.next.title ? ' “' + esc(t.next.title) + '”' : ''} watched on Trakt">✓ ${esc(epCode(t.next.s, t.next.e))}</button>` : ''}`;
+}
+const traktUpNext = () => db.shows.filter(s => !s.archived).map(s => [s, traktFor(s)]).filter(([, t]) => t && t.left > 0);
+function traktNextHtml() {
+  const l = traktUpNext().sort((a, b) => cmpStr(b[1].lastAt, a[1].lastAt));
+  return `<div class="card"><h3>▶ Up next <span class="sub">shows with episodes left to watch, most recently watched first · data from Trakt</span><span class="spacer"></span><span class="tkProg small">${tkProgHtml()}</span>${TS.running ? '' : '<button class="btn sm" data-act="tkSync">Refresh</button>'}</h3>
+    ${!l.length ? `<div class="empty">${db.sync.trakt && db.sync.trakt.at ? 'You are caught up on every show on your list. 🎉' : 'Loading from Trakt…'}</div>` : `<table class="tvt"><thead><tr><th>Show</th><th>Next to watch</th><th>Left</th><th></th></tr></thead><tbody>${l.map(([s, t]) => `<tr>
+      <td><span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span></td>
+      <td>${t.next ? `<b>${esc(epCode(t.next.s, t.next.e))}</b> <span class="muted small">${esc(t.next.title)}</span>` : '<span class="muted">—</span>'}</td>
+      <td>${t.left}</td><td>${t.next ? `<button class="btn sm primary" data-act="tkWatched" data-id="${s.id}">✓ Watched</button>` : ''}</td></tr>`).join('')}</tbody></table>`}
+  </div>`;
+}
+/* ---------- episode calendar (Coming Soon tab) ---------- */
+function traktCalHtml() {
+  const d = db.sync.trakt; if (!traktOn() || !d || !d.cal) return '';
+  const days = ui.cs.tkDays || 14, end = isoDay(new Date(Date.now() + days * 864e5)), mine = new Set(Object.values(d.links || {}).filter(Boolean).map(String));
+  const items = d.cal.items.filter(i => { const day = isoDay(new Date(i.at)); return day >= today() && day <= end && (!ui.cs.tkMine || mine.has(String(i.tid))); }).sort((a, b) => cmpStr(a.at, b.at));
+  const groups = new Map(); items.forEach(i => { const k = isoDay(new Date(i.at)); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(i); });
+  const tag = t => ({ series_premiere: 'Series premiere', season_premiere: 'Season premiere', mid_season_finale: 'Mid-season finale', season_finale: 'Season finale', series_finale: 'Series finale', mid_season_premiere: 'Returns' })[t] || '';
+  const label = k => { const n = daysUntil(k); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : parseDay(k).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }); };
+  return `<div class="card"><h3>📺&nbsp;Every upcoming episode <span class="sub">shows you follow on Trakt · data from Trakt</span><span class="spacer"></span>
+      <button class="chip ${ui.cs.tkMine ? 'on' : ''}" data-act="tkCalMine" title="Only shows that are on your list here">Only my list</button>
+      <button class="chip" data-act="tkCalDays">${days === 14 ? 'Next 2 weeks ▾' : 'Next month ▴'}</button></h3>
+    ${!items.length ? '<div class="empty">No episodes in this window.</div>' : [...groups.entries()].map(([k, l]) => `<div class="tk-day">${esc(label(k))}</div><div class="soon">${l.map(i => `<div class="soon-item"><span class="when">${new Date(i.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>${tag(i.type) ? `<span class="kind k-finale">${tag(i.type)}</span>` : ''}<span class="grow"><b>${esc(i.show)}</b> <span class="muted small">${esc(epCode(i.s, i.e))}${i.title ? ' · ' + esc(i.title) : ''}${i.net ? ' · ' + esc(i.net) : ''}</span></span></div>`).join('')}</div>`).join('')}
+  </div>`;
+}
+/* ---------- Trakt card + "Trakt check" (Updates tab) ---------- */
+const tkLoose = t => normName(String(t || '').replace(/\s*\((?:[a-z]{2}|\d{4})\)\s*$/i, '').replace(/\s+with\s+.*$/i, ''));
+function tkGuess(s, pool) {
+  const a = tkLoose(s.name); if (a.length < 5) return null;
+  let best = null, bestScore = 0;
+  pool.forEach(t => {
+    const b = tkLoose(t.title); if (b.length < 5) return;
+    const [sh, lo] = a.length <= b.length ? [a, b] : [b, a];
+    if (!lo.includes(sh)) return;
+    const score = sh.length / lo.length + (lo.startsWith(sh) || lo.endsWith(sh) ? 0.1 : 0);
+    if (score > bestScore) { bestScore = score; best = t; }
+  });
+  return best;
+}
+function traktChecks() {
+  const d = tkData(), ign = d.ignore, out = { notOnList: [], notOnTrakt: [], flags: [] };
+  const linkedT = new Set(Object.values(d.links).filter(Boolean).map(String));
+  Object.values(d.shows).forEach(t => { if (!linkedT.has(String(t.ids.trakt)) && !ign['nl:' + t.ids.trakt]) out.notOnList.push(t); });
+  db.shows.forEach(s => {
+    const t = traktFor(s);
+    if (!t) { if (!s.archived && d.links[s.id] !== 0 && !ign['nt:' + s.id]) out.notOnTrakt.push(s); return; }
+    if (s.archived && t.left > 0 && !ign['ar:' + s.id + ':' + t.watched]) out.flags.push({ s, key: 'ar:' + s.id + ':' + t.watched, text: `Archived here, but Trakt shows ${t.left} unwatched episode${t.left > 1 ? 's' : ''}.`, btn: ['tkUnarchive', 'Move back to active'] });
+    if (!s.archived && t.left === 0 && /ended|canceled/i.test(t.status) && !ign['en:' + s.id]) out.flags.push({ s, key: 'en:' + s.id, text: `Trakt lists this show as ${t.status.toLowerCase()}, and you've watched every episode.`, btn: ['tkArchive', 'Archive it…'] });
+    const mine = s.epMode === 'number' ? epParse(s.episode) : null;
+    if (mine && t.lastEp && epGt(t.lastEp, mine) && !ign['ah:' + s.id + ':' + epCode(...t.lastEp)]) out.flags.push({ s, key: 'ah:' + s.id + ':' + epCode(...t.lastEp), text: `You've watched ${epCode(...t.lastEp)}, but the latest aired episode here is ${epCode(...mine)}.`, btn: ['tkAhead', `Set latest aired to ${epCode(...t.lastEp)}`] });
+  });
+  const live = t => t.left > 0 || /returning|production|planned|upcoming|pilot/i.test(t.status);
+  out.notOnList.sort((a, b) => cmpStr(b.lastAt, a.lastAt));
+  out.live = out.notOnList.filter(live); out.done = out.notOnList.filter(t => !live(t));
+  out.guess = {}; out.notOnTrakt.forEach(s => { const g = tkGuess(s, out.notOnList); if (g) out.guess[s.id] = g; });
+  out.notOnTrakt.sort((x, y) => (out.guess[y.id] ? 1 : 0) - (out.guess[x.id] ? 1 : 0));
+  return out;
+}
+function traktCardHtml() {
+  const tok = traktTok(), d = db.sync.trakt;
+  const head = `<div class="card"><h3>Trakt <span class="sub">what you've watched · data from <a href="https://trakt.tv" target="_blank" rel="noopener">Trakt</a></span><span class="spacer"></span><span class="tkProg small">${tkProgHtml()}</span>`;
+  if (!tok) return head + `</h3>${TS.err ? `<div class="banner err"><div class="grow">${esc(TS.err)}</div></div>` : ''}
+    <p class="small" style="margin-top:0">Connect your Trakt account to see how many episodes you have left on each show, mark episodes watched from here, and get a calendar of every upcoming episode.<br><span class="muted">Your “latest aired episode” stays exactly as you set it. Trakt never changes it, and the only thing ever sent to Trakt is an episode you click ✓ Watched on.</span></p>
+    ${traktCanConnect() ? '<button class="btn primary" data-act="tkConnect">Connect Trakt</button>' : '<span class="muted small">Open the web app (your Netlify address) to connect Trakt.</span>'}</div>`;
+  const c = d && d.at ? traktChecks() : null;
+  const row = (inner, btns) => `<div class="upd-line"><span class="grow">${inner}</span>${btns}</div>`;
+  const tRow = t => row(`<b>${esc(t.title)}</b> <span class="muted small">${esc([t.year, t.network, t.status, t.left ? t.left + ' unwatched' : 'all watched'].filter(Boolean).join(' · '))}</span>`,
+    `<button class="btn sm primary" data-act="tkAdd" data-v="${t.ids.trakt}">+ Add</button><button class="btn sm" data-act="tkAddArch" data-v="${t.ids.trakt}">+ Add as archived</button><button class="btn sm ghost" data-act="tkIgnore" data-v="nl:${t.ids.trakt}">Ignore</button>`);
+  const sec = (key, title, n, body) => !n ? '' : `<div class="upd-group"><div style="cursor:pointer" data-act="tkToggle" data-v="${key}"><b>${TS.open[key] ? '▾' : '▸'} ${title}</b> <span class="muted">(${n})</span></div>${TS.open[key] ? body : ''}</div>`;
+  return head + `${TS.running ? '' : '<button class="btn sm" data-act="tkSync">Sync now</button><button class="btn sm ghost" data-act="tkDisconnect">Disconnect</button>'}</h3>
+    ${TS.err ? `<div class="banner err"><div class="grow">${esc(TS.err)}</div></div>` : ''}
+    <div class="small muted" style="margin:-4px 0 8px">Connected${tok.user ? ' as <b>' + esc(tok.user) + '</b>' : ''} · ${d && d.at ? `updated ${ago(new Date(d.at).getTime())} · ${Object.keys(d.shows).length} shows in your Trakt history, ${db.shows.filter(s => traktFor(s)).length} linked to your list` : 'first sync in progress…'}</div>
+    ${!c ? '' : (!c.flags.length && !c.live.length && !c.done.length && !c.notOnTrakt.length ? '<div class="small" style="color:var(--good)">✓ Your list and Trakt agree. Nothing to review.</div>' : `<div class="small muted" style="margin-bottom:4px">Differences between your list and Trakt. Nothing changes unless you click.</div>
+      ${sec('flags', 'Worth a look', c.flags.length, c.flags.map(f => row(`<span class="name" data-act="editShow" data-id="${f.s.id}" style="cursor:pointer">${esc(f.s.name)}</span>: <span class="small">${esc(f.text)}</span>`, `<button class="btn sm primary" data-act="${f.btn[0]}" data-id="${f.s.id}">${esc(f.btn[1])}</button><button class="btn sm ghost" data-act="tkIgnore" data-v="${esc(f.key)}">Ignore</button>`)).join(''))}
+      ${sec('live', 'On Trakt, not on your list: still airing or unwatched episodes', c.live.length, c.live.map(tRow).join(''))}
+      ${sec('done', 'On Trakt, not on your list: finished or ended', c.done.length, `<div class="upd-line"><span class="grow muted small">Shows you've finished on Trakt. Add them to your archive, or hide them.</span><button class="btn sm" data-act="tkAddAllArch">Add all ${c.done.length} as archived</button><button class="btn sm ghost" data-act="tkIgnoreAllDone">Ignore all</button></div>` + c.done.map(tRow).join(''))}
+      ${sec('nt', 'On your list, not found on Trakt', c.notOnTrakt.length, c.notOnTrakt.map(s => row(`<span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span> <span class="muted small">${esc(STATUSES[s.status] || '')}</span>`, `${c.guess[s.id] ? `<span class="small">Probably <b>${esc(c.guess[s.id].title)}</b>${c.guess[s.id].year ? ' (' + c.guess[s.id].year + ')' : ''}</span><button class="btn sm primary" data-act="tkLinkGuess" data-id="${s.id}" data-v="${c.guess[s.id].ids.trakt}">Link</button>` : ''}<button class="btn sm" data-act="tkFind" data-id="${s.id}">${c.guess[s.id] ? 'Other…' : 'Find on Trakt…'}</button><button class="btn sm ghost" data-act="tkIgnore" data-v="nt:${s.id}">Ignore</button>`)).join(''))}`)}
+  </div>`;
+}
+function tkNewShow(t, archived) {
+  const live = /returning|production|planned|upcoming/i.test(t.status);
+  return { id: uid(), createdAt: nowIso(), updatedAt: nowIso(), name: t.title, epMode: 'number', episode: '', episodesInSeason: null, network: t.network || '', status: live && !/production|planned|upcoming/i.test(t.status) ? 'airing' : 'pending', favorite: false, notes: '', returnDate: null, finaleDate: null, finaleDismissed: null, renewedThrough: null, archived: !!archived, archiveReason: archived ? 'completed' : null, archivedAt: archived ? nowIso() : null, tvmaze: null, tvmazeSkip: false };
+}
+function tkFindDialog(s) {
+  openDialog(`<h2>Find “${esc(s.name)}” on Trakt</h2><div id="tkFindRes" class="muted">Searching…</div><div class="dlg-acts"><button class="btn" type="button" data-dlg="tkNotOnTrakt" data-id="${s.id}">It's not on Trakt</button><span class="spacer"></span><button class="btn" type="button" data-dlg="cancel">Cancel</button></div>`, () => false);
+  trakt(`/search/show?query=${encodeURIComponent(s.name)}&limit=6&extended=full`).then(r => {
+    const el = $('#tkFindRes'); if (!el) return;
+    el.innerHTML = (r || []).length ? r.map(x => `<div class="upd-line"><span class="grow"><b>${esc(x.show.title)}</b> <span class="muted small">${esc([x.show.year, x.show.network, x.show.status].filter(Boolean).join(' · '))}</span></span><button class="btn sm primary" type="button" data-dlg="tkLink" data-id="${s.id}" data-v="${x.show.ids.trakt}" data-t="${esc(JSON.stringify({ title: x.show.title, year: x.show.year, ids: x.show.ids, status: x.show.status || '', network: x.show.network || '', aired: x.show.aired_episodes || 0 }))}">This one</button></div>`).join('') : 'No matches on Trakt.';
+  }).catch(e => { const el = $('#tkFindRes'); if (el) el.textContent = 'Search failed: ' + e.message; });
+}
+dlgActions.tkNotOnTrakt = b => { closeDialog(); mutate(() => { tkData().links[b.dataset.id] = 0; }, 'Marked as not on Trakt'); };
+dlgActions.tkLink = b => {
+  const d = tkData(), tid = +b.dataset.v, info = JSON.parse(b.dataset.t); closeDialog();
+  mutate(() => { d.links[b.dataset.id] = tid; if (!d.shows[tid]) d.shows[tid] = { ...info, ids: { trakt: info.ids.trakt, slug: info.ids.slug, tvdb: info.ids.tvdb, imdb: info.ids.imdb, tmdb: info.ids.tmdb }, watched: 0, left: info.aired, lastAt: '', lastEp: null, next: null, pKey: '', pAt: '' }; }, 'Linked to Trakt');
+  const t = d.shows[tid]; traktProgress(t).then(() => mutate(() => { }, null)).catch(() => { });
+};
+Object.assign(actions, {
+  tkConnect: () => traktConnect(),
+  tkDisconnect: () => traktDisconnect(),
+  tkSync: () => traktSync(true),
+  tkWatched: d => traktMarkNext(d.id),
+  tkToggle: d => { TS.open[d.v] = !TS.open[d.v]; render(); },
+  tkIgnore: d => mutate(() => { tkData().ignore[d.v] = 1; }, 'Hidden from the Trakt check'),
+  tkAdd: d => { const t = tkData().shows[d.v]; if (!t) return; let n; mutate(() => { n = tkNewShow(t, false); db.shows.push(n); tkData().links[n.id] = t.ids.trakt; }, `Added “${t.title}” to your list. Open it to set the latest aired episode.`); },
+  tkAddArch: d => { const t = tkData().shows[d.v]; if (!t) return; mutate(() => { const n = tkNewShow(t, true); db.shows.push(n); tkData().links[n.id] = t.ids.trakt; }, `Added “${t.title}” to your archive`); },
+  tkAddAllArch: () => { const l = traktChecks().done; if (!confirm(`Add all ${l.length} finished Trakt shows to your archive (as Completed)?`)) return; mutate(() => { l.forEach(t => { const n = tkNewShow(t, true); db.shows.push(n); tkData().links[n.id] = t.ids.trakt; }); }, `Added ${l.length} shows to your archive`); },
+  tkIgnoreAllDone: () => { const l = traktChecks().done; mutate(() => { l.forEach(t => { tkData().ignore['nl:' + t.ids.trakt] = 1; }); }, `Hid ${l.length} finished shows from the Trakt check`); },
+  tkFind: d => tkFindDialog(findShow(d.id)),
+  tkLinkGuess: d => { const s = findShow(d.id), t = tkData().shows[d.v]; if (!s || !t) return; mutate(() => { tkData().links[s.id] = t.ids.trakt; }, `Linked “${s.name}” to Trakt’s “${t.title}”`); traktProgress(t).then(() => mutate(() => { }, null)).catch(() => { }); },
+  tkUnarchive: d => actions.unarchive(d),
+  tkArchive: d => archiveDialog(findShow(d.id)),
+  tkAhead: d => { const s = findShow(d.id), t = traktFor(s); if (!t || !t.lastEp) return; const code = epCode(...t.lastEp); mutate(() => { s.episode = code; s.updatedAt = nowIso(); }, `${s.name} → latest aired ${code}`); },
+  tkCalMine: () => { ui.cs.tkMine = !ui.cs.tkMine; saveUi(); render(); },
+  tkCalDays: () => { ui.cs.tkDays = (ui.cs.tkDays || 14) === 14 ? 33 : 14; saveUi(); render(); },
+});
+function traktAfterStart() {
+  if (TRAKT_CB) traktFinishConnect(TRAKT_CB.code);
+  else if (traktOn()) setTimeout(() => traktSync(false), 6000);
+}
+window.addEventListener('focus', () => { const d = db && db.sync && db.sync.trakt; if (traktOn() && !TS.running && (!d || !d.at || Date.now() - new Date(d.at) > 15 * 60e3)) traktSync(false); });
+
 // global search
 const gq = $('#gq'), gres = $('#gres');
 gq.addEventListener('input', () => {
@@ -2231,6 +2517,7 @@ async function cloudPull(quiet) {
 function applySettings(st) {
   C.settings = st && typeof st === 'object' ? st : {};
   try { if (C.settings.tmdbKey) localStorage.setItem('mt-tmdb', C.settings.tmdbKey); else localStorage.removeItem('mt-tmdb'); } catch { }
+  try { if (C.settings.trakt) localStorage.setItem('mt-trakt', JSON.stringify(C.settings.trakt)); else localStorage.removeItem('mt-trakt'); } catch { }
 }
 async function saveSettings(patch) {
   Object.assign(C.settings, patch);
@@ -2242,6 +2529,7 @@ async function saveSettings(patch) {
     const { error } = await q; if (error) throw error;
   } catch (e) { toast('Could not save setting to the cloud: ' + (e.message || e)); }
 }
+async function cloudReloadSettings() { if (!C.user) return; try { const { data } = await sb.from('tracker_data').select('settings').eq('user_id', C.user.id).maybeSingle(); if (data) applySettings(data.settings); } catch { } }
 function setTmdbKey(k) { try { if (k) localStorage.setItem('mt-tmdb', k); else localStorage.removeItem('mt-tmdb'); } catch { } saveSettings({ tmdbKey: k || null }); }
 function cloudSubscribe() {
   if (C.channel) sb.removeChannel(C.channel);
@@ -2311,7 +2599,7 @@ async function signOut() {
   if (!confirm('Sign out on this device?\n\nYour data stays safe in the cloud. This device\'s offline copy is cleared.')) return;
   if (C.timer) await cloudSave();
   try { await sb.auth.signOut(); } catch { }
-  try { localStorage.removeItem('mt-data'); localStorage.removeItem('mt-tmdb'); localStorage.removeItem('mt-user'); } catch { }
+  try { localStorage.removeItem('mt-data'); localStorage.removeItem('mt-tmdb'); localStorage.removeItem('mt-user'); localStorage.removeItem('mt-trakt'); } catch { }
   try { await IDB.set('data', ''); await IDB.set('snapshots', []); } catch { }
   location.reload();
 }
@@ -2361,6 +2649,7 @@ async function startApp() {
   setTimeout(cmsAutoScan, 9000);
   setTimeout(recsAuto, 15000);
   setTimeout(tvRecsAuto, 40000);
+  traktAfterStart();
 }
 (async function init() {
   if (!CLOUD_READY) return showAuth();
