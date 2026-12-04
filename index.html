@@ -416,6 +416,7 @@ function mutate(fn, label, { undo = true } = {}) {
   fn();
   db.updatedAt = nowIso();
   persist(); render();
+  if (label && typeof tkMvSoon === 'function') tkMvSoon();
   if (label) toast(label, undo ? () => { db = JSON.parse(before); db.updatedAt = nowIso(); persist(); render(); toast('Undone'); } : null);
 }
 function persist() {
@@ -818,14 +819,24 @@ function tmdb(path, key = tmdbKey()) {
   const url = TMDB + path + (jwt ? '' : (path.includes('?') ? '&' : '?') + 'api_key=' + encodeURIComponent(key));
   return getJson(url, jwt ? { headers: { Authorization: 'Bearer ' + key } } : undefined);
 }
-const syncShows = () => db.shows.filter(s => !s.archived && s.tvmaze && s.epMode !== 'date');
-const unmatchedShows = () => db.shows.filter(s => !s.archived && !s.tvmaze && !s.tvmazeSkip && s.epMode !== 'date');
+const syncShows = () => db.shows.filter(s => !s.archived && (s.tvmaze || traktSrcId(s)) && s.epMode !== 'date');
+const unmatchedShows = () => db.shows.filter(s => !s.archived && !s.tvmaze && !s.tvmazeSkip && !traktSrcId(s) && s.epMode !== 'date');
 const syncMovies = () => db.movies.filter(m => m.status === 'watchlist' && !(m.tmdb && m.tmdb.skip));
 
-/** Compare one show with TVmaze; returns suggested changes (never applies them). */
-async function proposalsForShow(s) {
+/** Where a show's dates come from: Trakt when the show is linked to it, else TVmaze (also the fallback if Trakt fails). */
+async function showSource(s) {
+  const tid = traktSrcId(s);
+  if (tid) { try { return await traktShowSource(tid); } catch (e) { if (!s.tvmaze) throw e; } }
   const d = await tvm(`/shows/${s.tvmaze.id}?embed[]=seasons`);
-  const seasons = ((d._embedded && d._embedded.seasons) || []).filter(x => x.number && x.number < 500), cur = curSeason(s), t = today(), P = [];  // ignore year-numbered seasons (e.g. 2026)
+  const seasons = ((d._embedded && d._embedded.seasons) || []).filter(x => x.number && x.number < 500)  // ignore year-numbered seasons (e.g. 2026)
+    .map(x => ({ number: x.number, premiereDate: x.premiereDate, episodeOrder: x.episodeOrder, id: x.id }));
+  return { name: 'TVmaze', seasons, ended: d.status === 'Ended',
+    finaleDate: async (se, count) => { await sleep(350); const fin = (await tvm(`/seasons/${se.id}/episodes`)).find(e => e.type === 'regular' && e.number === count); return fin && fin.airdate || null; } };
+}
+/** Compare one show with Trakt or TVmaze; returns suggested changes (never applies them). */
+async function proposalsForShow(s) {
+  const src = await showSource(s);
+  const seasons = src.seasons, cur = curSeason(s), t = today(), P = [];
   const add = (kind, value, text) => P.push({ kind, value, text });
   if (!s.episode) {
     const first = seasons.find(x => x.number === 1);
@@ -838,9 +849,8 @@ async function proposalsForShow(s) {
   if (curS && s.status === 'airing' && curS.episodeOrder) {
     const count = curS.episodeOrder;
     if (count !== s.episodesInSeason) add('count', count, `Season ${cur} has ${count} episodes`);
-    await sleep(350);
-    const fin = (await tvm(`/seasons/${curS.id}/episodes`)).find(e => e.type === 'regular' && e.number === count);
-    if (fin && fin.airdate && fin.airdate !== s.finaleDate) add('finale', fin.airdate, `Season ${cur} finale (episode ${count}) ${fin.airdate < t ? 'aired' : 'airs'} ${fmtDate(fin.airdate)}`);
+    const fd = await src.finaleDate(curS, count);
+    if (fd && fd !== s.finaleDate) add('finale', fd, `Season ${cur} finale (episode ${count}) ${fd < t ? 'aired' : 'airs'} ${fmtDate(fd)}`);
   }
   if (nextS) {
     const pd = nextS.premiereDate;
@@ -850,7 +860,7 @@ async function proposalsForShow(s) {
   }
   const covered = P.some(p => ['premiere', 'renewed', 'newseason'].includes(p.kind)) || (nextS && (s.status === 'upcoming' || s.status === 'renewed')) ? cur + 1 : 0;
   if (maxS > cur && maxS > (s.renewedThrough || 0) && maxS > covered) add('renewThru', maxS, `Renewed through season ${maxS}`);
-  if (d.status === 'Ended' && !nextS && s.status === 'pending') add('ended', 'ended', 'TVmaze lists the show as ended (no more seasons planned). Apply to archive it as Completed');
+  if (src.ended && !nextS && s.status === 'pending') add('ended', 'ended', `${src.name} lists the show as ended (no more seasons planned). Apply to archive it as Completed`);
   return P;
 }
 const TMDB_IMG = 'https://image.tmdb.org/t/p/';
@@ -958,7 +968,7 @@ async function proposalsForMovie(m) {
 async function runSync(manual) {
   if (SY.running) return;
   const shows = syncShows(), movies = tmdbKey() ? syncMovies() : [];
-  if (!shows.length && !movies.length) { if (manual) toast(unmatchedShows().length ? 'Link your shows to TVmaze first (below)' : 'Nothing to check yet'); return; }
+  if (!shows.length && !movies.length) { if (manual) toast(unmatchedShows().length ? 'Link your shows to Trakt or TVmaze first' : 'Nothing to check yet'); return; }
   Object.assign(SY, { running: true, done: 0, total: shows.length + movies.length, error: null, phase: 'TV shows' }); paintSync();
   const results = [], errors = [];
   for (const s of shows) { try { results.push({ showId: s.id, props: await proposalsForShow(s) }); } catch (e) { errors.push(`${s.name}: ${e.message}`); } SY.done++; paintSync(); await sleep(450); }
@@ -1003,7 +1013,7 @@ function applyUpdateInner(u) {
   if (u.kind === 'renewed') { s.status = 'renewed'; if (cur && !(s.renewedThrough > cur)) s.renewedThrough = cur + 1; }
   if (u.kind === 'renewThru') s.renewedThrough = u.value;
   if (u.kind === 'newseason') { s.episode = `S${cur + 1}E1`; s.status = 'airing'; s.returnDate = null; s.episodesInSeason = null; s.finaleDate = null; s.finaleDismissed = null; }
-  if (u.kind === 'ended') { s.archived = true; s.archiveReason = 'completed'; s.archivedAt = nowIso(); }
+  if (u.kind === 'ended') { const fin = tkFinal(s, traktFor(s)); if (fin) s.episode = fin; s.archived = true; s.archiveReason = 'completed'; s.archivedAt = nowIso(); }
   if (u.kind === 'newseason' || u.kind === 'ended') db.sync.updates = db.sync.updates.filter(x => x.showId !== s.id);
   s.updatedAt = nowIso();
 }
@@ -1819,7 +1829,8 @@ function archiveDialog(s) {
     <div class="dlg-acts"><span class="spacer"></span><button class="btn" type="button" data-dlg="cancel">Cancel</button></div>`, () => false);
 }
 function doArchive(s, reason) {
-  mutate(() => { s.archived = true; s.archiveReason = reason; s.archivedAt = nowIso(); s.updatedAt = nowIso(); }, `Archived “${s.name}” as ${reason === 'dropped' ? 'Dropped' : 'Completed'}`);
+  const fin = reason === 'completed' ? tkFinal(s, traktFor(s)) : null;
+  mutate(() => { if (fin) s.episode = fin; s.archived = true; s.archiveReason = reason; s.archivedAt = nowIso(); s.updatedAt = nowIso(); }, `Archived “${s.name}” as ${reason === 'dropped' ? 'Dropped' : 'Completed'}`);
 }
 dlgActions.archiveAs = b => { const s = findShow(b.dataset.id); closeDialog(); doArchive(s, b.dataset.v); };
 dlgActions.unarchiveShow = b => { closeDialog(); actions.unarchive({ id: b.dataset.id }); };
@@ -2282,6 +2293,7 @@ async function traktSync(manual) {
       const c = await trakt(`/calendars/my/shows/${today()}/33?extended=full`);
       d.cal = { at: nowIso(), items: (c || []).map(x => ({ at: x.first_aired, s: x.episode.season, e: x.episode.number, title: x.episode.title || '', type: x.episode.episode_type || '', show: x.show.title, tid: x.show.ids.trakt, net: x.show.network || '' })) };
     }
+    try { await tkMvSync({ manual, act }); } catch (e) { if (e.status === 401) throw e; console.warn('movie sync', e); }
     d.at = nowIso();
     mutate(() => { }, null);
     if (manual) toast('Trakt is up to date');
@@ -2295,6 +2307,21 @@ async function traktProgress(t) {
   if (p.last_watched_at) t.lastAt = p.last_watched_at;
   t.next = p.next_episode ? { s: p.next_episode.season, e: p.next_episode.number, title: p.next_episode.title || '', id: p.next_episode.ids.trakt } : null;
   t.pKey = `${t.aired}|${t.watched}|${t.lastAt}`; t.pAt = nowIso();
+}
+/** Trakt show id to use for date suggestions (0 = use TVmaze). */
+function traktSrcId(s) { const d = db.sync && db.sync.trakt; return traktOn() && d && d.links ? (d.links[s.id] || 0) : 0; }
+/** Seasons, episode counts and finale dates from Trakt, in the same shape the TVmaze check uses. */
+async function traktShowSource(tid) {
+  const day = iso => iso ? isoDay(new Date(iso)) : null;
+  const show = await trakt(`/shows/${tid}?extended=full`), ss = await trakt(`/shows/${tid}/seasons?extended=full`);
+  const seasons = (ss || []).filter(x => x.number > 0 && x.number < 500).map(x => ({ number: x.number, premiereDate: day(x.first_aired), episodeOrder: x.episode_count || null }));
+  return { name: 'Trakt', seasons, ended: /ended|canceled/i.test(show.status || ''),
+    finaleDate: async (se, count) => { const eps = await trakt(`/shows/${tid}/seasons/${se.number}?extended=full`); const f = (eps || []).find(e => e.number === count); return f ? day(f.first_aired) : null; } };
+}
+/** For a show you've finished on Trakt: its final episode code, if your tracker shows something else. */
+function tkFinal(s, t) {
+  if (!s || !t || t.left !== 0 || !t.lastEp || !t.watched || s.epMode === 'date') return null;
+  const mine = epParse(s.episode); return mine && mine[0] === t.lastEp[0] && mine[1] === t.lastEp[1] ? null : epCode(...t.lastEp);
 }
 const traktFor = s => { const d = db.sync.trakt; if (!d || !d.links) return null; const id = d.links[s.id]; return id ? d.shows[id] || null : null; };
 /** ✓ Watched: the ONLY thing ever sent to Trakt, and only when you click it. */
@@ -2366,7 +2393,9 @@ function traktChecks() {
     if (!t) { if (!s.archived && d.links[s.id] !== 0 && !ign['nt:' + s.id]) out.notOnTrakt.push(s); return; }
     if (s.archived && t.left > 0 && !ign['ar:' + s.id + ':' + t.watched]) out.flags.push({ s, key: 'ar:' + s.id + ':' + t.watched, text: `Archived here, but Trakt shows ${t.left} unwatched episode${t.left > 1 ? 's' : ''}.`, btn: ['tkUnarchive', 'Move back to active'] });
     if (!s.archived && t.left === 0 && /ended|canceled/i.test(t.status) && !ign['en:' + s.id]) out.flags.push({ s, key: 'en:' + s.id, text: `Trakt lists this show as ${t.status.toLowerCase()}, and you've watched every episode.`, btn: ['tkArchive', 'Archive it…'] });
-    const mine = s.epMode === 'number' ? epParse(s.episode) : null;
+    const fin = s.archived ? tkFinal(s, t) : null;
+    if (fin && !ign['fe:' + s.id + ':' + fin]) out.flags.push({ s, key: 'fe:' + s.id + ':' + fin, fe: true, text: `You finished this show on Trakt (last episode ${fin}), but your tracker has ${s.episode || 'no episode'}.`, btn: ['tkFinalEp', `Set to ${fin}`] });
+    const mine = s.epMode === 'number' && !s.archived ? epParse(s.episode) : null;
     if (mine && t.lastEp && epGt(t.lastEp, mine) && !ign['ah:' + s.id + ':' + epCode(...t.lastEp)]) out.flags.push({ s, key: 'ah:' + s.id + ':' + epCode(...t.lastEp), text: `You've watched ${epCode(...t.lastEp)}, but the latest aired episode here is ${epCode(...mine)}.`, btn: ['tkAhead', `Set latest aired to ${epCode(...t.lastEp)}`] });
   });
   const live = t => t.left > 0 || /returning|production|planned|upcoming|pilot/i.test(t.status);
@@ -2390,16 +2419,19 @@ function traktCardHtml() {
   return head + `${TS.running ? '' : '<button class="btn sm" data-act="tkSync">Sync now</button><button class="btn sm ghost" data-act="tkDisconnect">Disconnect</button>'}</h3>
     ${TS.err ? `<div class="banner err"><div class="grow">${esc(TS.err)}</div></div>` : ''}
     <div class="small muted" style="margin:-4px 0 8px">Connected${tok.user ? ' as <b>' + esc(tok.user) + '</b>' : ''} · ${d && d.at ? `updated ${ago(new Date(d.at).getTime())} · ${Object.keys(d.shows).length} shows in your Trakt history, ${db.shows.filter(s => traktFor(s)).length} linked to your list` : 'first sync in progress…'}</div>
+    <div class="small muted" style="margin:-4px 0 8px">TV date updates come from Trakt for shows linked to it, and from TVmaze for the rest. You still approve every change in “Updates to review”.</div>
     ${!c ? '' : (!c.flags.length && !c.live.length && !c.done.length && !c.notOnTrakt.length ? '<div class="small" style="color:var(--good)">✓ Your list and Trakt agree. Nothing to review.</div>' : `<div class="small muted" style="margin-bottom:4px">Differences between your list and Trakt. Nothing changes unless you click.</div>
-      ${sec('flags', 'Worth a look', c.flags.length, c.flags.map(f => row(`<span class="name" data-act="editShow" data-id="${f.s.id}" style="cursor:pointer">${esc(f.s.name)}</span>: <span class="small">${esc(f.text)}</span>`, `<button class="btn sm primary" data-act="${f.btn[0]}" data-id="${f.s.id}">${esc(f.btn[1])}</button><button class="btn sm ghost" data-act="tkIgnore" data-v="${esc(f.key)}">Ignore</button>`)).join(''))}
+      ${sec('flags', 'Worth a look', c.flags.length, (c.flags.filter(f => f.fe).length > 1 ? `<div class="upd-line"><span class="grow muted small">${c.flags.filter(f => f.fe).length} archived shows you finished on Trakt don't have their final episode filled in.</span><button class="btn sm primary" data-act="tkFinalAll">Set final episode on all ${c.flags.filter(f => f.fe).length}</button></div>` : '') + c.flags.map(f => row(`<span class="name" data-act="editShow" data-id="${f.s.id}" style="cursor:pointer">${esc(f.s.name)}</span>: <span class="small">${esc(f.text)}</span>`, `<button class="btn sm primary" data-act="${f.btn[0]}" data-id="${f.s.id}">${esc(f.btn[1])}</button><button class="btn sm ghost" data-act="tkIgnore" data-v="${esc(f.key)}">Ignore</button>`)).join(''))}
       ${sec('live', 'On Trakt, not on your list: still airing or unwatched episodes', c.live.length, c.live.map(tRow).join(''))}
       ${sec('done', 'On Trakt, not on your list: finished or ended', c.done.length, `<div class="upd-line"><span class="grow muted small">Shows you've finished on Trakt. Add them to your archive, or hide them.</span><button class="btn sm" data-act="tkAddAllArch">Add all ${c.done.length} as archived</button><button class="btn sm ghost" data-act="tkIgnoreAllDone">Ignore all</button></div>` + c.done.map(tRow).join(''))}
       ${sec('nt', 'On your list, not found on Trakt', c.notOnTrakt.length, c.notOnTrakt.map(s => row(`<span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span> <span class="muted small">${esc(STATUSES[s.status] || '')}</span>`, `${c.guess[s.id] ? `<span class="small">Probably <b>${esc(c.guess[s.id].title)}</b>${c.guess[s.id].year ? ' (' + c.guess[s.id].year + ')' : ''}</span><button class="btn sm primary" data-act="tkLinkGuess" data-id="${s.id}" data-v="${c.guess[s.id].ids.trakt}">Link</button>` : ''}<button class="btn sm" data-act="tkFind" data-id="${s.id}">${c.guess[s.id] ? 'Other…' : 'Find on Trakt…'}</button><button class="btn sm ghost" data-act="tkIgnore" data-v="nt:${s.id}">Ignore</button>`)).join(''))}`)}
+    ${tkMvCardHtml()}
   </div>`;
 }
 function tkNewShow(t, archived) {
   const live = /returning|production|planned|upcoming/i.test(t.status);
-  return { id: uid(), createdAt: nowIso(), updatedAt: nowIso(), name: t.title, epMode: 'number', episode: '', episodesInSeason: null, network: t.network || '', status: live && !/production|planned|upcoming/i.test(t.status) ? 'airing' : 'pending', favorite: false, notes: '', returnDate: null, finaleDate: null, finaleDismissed: null, renewedThrough: null, archived: !!archived, archiveReason: archived ? 'completed' : null, archivedAt: archived ? nowIso() : null, tvmaze: null, tvmazeSkip: false };
+  const fin = archived && t.left === 0 && t.lastEp ? epCode(...t.lastEp) : '';
+  return { id: uid(), createdAt: nowIso(), updatedAt: nowIso(), name: t.title, epMode: 'number', episode: fin, episodesInSeason: null, network: t.network || '', status: live && !/production|planned|upcoming/i.test(t.status) ? 'airing' : 'pending', favorite: false, notes: '', returnDate: null, finaleDate: null, finaleDismissed: null, renewedThrough: null, archived: !!archived, archiveReason: archived ? 'completed' : null, archivedAt: archived ? nowIso() : null, tvmaze: null, tvmazeSkip: false };
 }
 function tkFindDialog(s) {
   openDialog(`<h2>Find “${esc(s.name)}” on Trakt</h2><div id="tkFindRes" class="muted">Searching…</div><div class="dlg-acts"><button class="btn" type="button" data-dlg="tkNotOnTrakt" data-id="${s.id}">It's not on Trakt</button><span class="spacer"></span><button class="btn" type="button" data-dlg="cancel">Cancel</button></div>`, () => false);
@@ -2426,6 +2458,8 @@ Object.assign(actions, {
   tkAddAllArch: () => { const l = traktChecks().done; if (!confirm(`Add all ${l.length} finished Trakt shows to your archive (as Completed)?`)) return; mutate(() => { l.forEach(t => { const n = tkNewShow(t, true); db.shows.push(n); tkData().links[n.id] = t.ids.trakt; }); }, `Added ${l.length} shows to your archive`); },
   tkIgnoreAllDone: () => { const l = traktChecks().done; mutate(() => { l.forEach(t => { tkData().ignore['nl:' + t.ids.trakt] = 1; }); }, `Hid ${l.length} finished shows from the Trakt check`); },
   tkFind: d => tkFindDialog(findShow(d.id)),
+  tkFinalEp: d => { const s = findShow(d.id), fin = tkFinal(s, traktFor(s)); if (!fin) return; mutate(() => { s.episode = fin; s.updatedAt = nowIso(); }, `${s.name}: final episode set to ${fin}`); },
+  tkFinalAll: () => { const l = db.shows.filter(s => s.archived && tkFinal(s, traktFor(s))); if (!l.length) return; mutate(() => { l.forEach(s => { s.episode = tkFinal(s, traktFor(s)); s.updatedAt = nowIso(); }); }, `Final episode filled in for ${l.length} archived shows`); },
   tkLinkGuess: d => { const s = findShow(d.id), t = tkData().shows[d.v]; if (!s || !t) return; mutate(() => { tkData().links[s.id] = t.ids.trakt; }, `Linked “${s.name}” to Trakt’s “${t.title}”`); traktProgress(t).then(() => mutate(() => { }, null)).catch(() => { }); },
   tkUnarchive: d => actions.unarchive(d),
   tkArchive: d => archiveDialog(findShow(d.id)),
@@ -2438,6 +2472,193 @@ function traktAfterStart() {
   else if (traktOn()) setTimeout(() => traktSync(false), 6000);
 }
 window.addEventListener('focus', () => { const d = db && db.sync && db.sync.trakt; if (traktOn() && !TS.running && (!d || !d.at || Date.now() - new Date(d.at) > 15 * 60e3)) traktSync(false); });
+
+/* ================= Movies ↔ Trakt: watched, watch dates and watchlist (your star ratings are never sent) =================
+   Three-way sync: each movie remembers what both sides looked like at the last sync ("snap").
+   - changed on Trakt since then → Trakt wins (also when both sides changed)
+   - changed only here → sent to Trakt
+   The first time, nothing happens until you review the preview and click "Turn on movie sync". */
+const MV = { running: false, timer: null };
+const tkMv = () => { const d = tkData(), m = d.mv ||= {}; m.snap ||= {}; m.tr ||= {}; m.ign ||= {}; m.log ||= []; m.undatedOk ||= {}; return m; };
+const tkDay = iso => iso ? isoDay(new Date(iso)) : null;
+const tkAt = day => new Date(day + 'T20:00:00').toISOString();
+async function tkMvFetch(mv) {
+  const w = await trakt('/sync/watched/movies'), l = await trakt('/sync/watchlist/movies'), tr = {};
+  const put = x => { const mo = x.movie || {}, ids = mo.ids || {}; if (!ids.trakt) return null; return tr[ids.trakt] ||= { t: mo.title || '', y: mo.year || null, tmdb: ids.tmdb || null, d: null, l: false }; };
+  (w || []).forEach(x => { const r = put(x); if (r) r.d = tkDay(x.last_watched_at); });   // most recent watch = rewatches use the latest date
+  (l || []).forEach(x => { const r = put(x); if (r) r.l = true; });
+  mv.tr = tr; mv.fetchedAt = nowIso();
+}
+/** Which Trakt movie each tracker movie is: TMDB id first, then exact title (+ year when known). */
+function tkMvFinder(mv) {
+  const byTmdb = {}, byTY = {}, byT = {};
+  Object.entries(mv.tr).forEach(([tid, x]) => { if (x.tmdb) byTmdb[x.tmdb] = tid; (byTY[normName(x.t) + '|' + (x.y || '')] ||= []).push(tid); (byT[normName(x.t)] ||= []).push(tid); });
+  return m => {
+    if (m.tmdb && m.tmdb.id) return byTmdb[m.tmdb.id] || null;
+    const y = (m.info && m.info.year) || '', a = y ? byTY[normName(m.title) + '|' + y] : byT[normName(m.title)];
+    return a && a.length === 1 ? a[0] : null;
+  };
+}
+const tkMvIds = (m, tid) => tid ? { trakt: +tid } : m.tmdb && m.tmdb.id ? { tmdb: m.tmdb.id } : null;
+/** Work out what to change on each side (changes nothing). */
+function tkMvPlan(mv) {
+  const find = tkMvFinder(mv), P = { fromTrakt: [], toTrakt: [], undated: [], wlPush: [], wlRemove: [], wlAdd: [], notIn: [], wlGone: [], linked: 0 }, used = new Set();
+  for (const m of db.movies) {
+    const tid = find(m), x = tid ? mv.tr[tid] : null, sn = mv.snap[m.id];
+    if (tid) { used.add(String(tid)); P.linked++; }
+    const date = m.watchedDate || null, tw = x ? x.d : null, tl = x ? x.l : false;
+    const tChanged = !sn || (sn.tdate || null) !== tw || !!sn.tw !== !!tl;
+    const lChanged = !!sn && (sn.st !== m.status || (sn.date || null) !== date);
+    if (tw) {
+      if (m.status !== 'watched') { if (!(lChanged && !tChanged)) P.fromTrakt.push({ m, kind: 'watched', date: tw }); }
+      else if (date !== tw) {
+        if (tChanged) P.fromTrakt.push({ m, kind: 'date', date: tw, old: date });
+        else if (lChanged && date) P.toTrakt.push({ m, tid, date });
+      }
+    } else if (m.status === 'watched') {
+      if ((!sn || !sn.tdate || lChanged) && !(sn && sn.nf && !lChanged) && tkMvIds(m, tid)) (date || mv.undatedOk[m.id] ? P.toTrakt : P.undated).push({ m, tid, date });   // no date here: only sent when you choose to
+    }
+    if (m.status === 'watchlist' && !tw && !tl) {
+      if (sn && sn.tw && !lChanged) P.wlGone.push({ m });
+      else if (!(sn && sn.nf && !lChanged) && tkMvIds(m, tid)) P.wlPush.push({ m, tid });
+    }
+  }
+  const have = new Set(db.movies.map(m => m.id));
+  Object.entries(mv.snap).forEach(([id, sn]) => { if (!have.has(id) && sn.st === 'watchlist' && sn.tw && sn.tid && mv.tr[sn.tid] && mv.tr[sn.tid].l) P.wlRemove.push({ tid: sn.tid, t: sn.t }); });
+  Object.entries(mv.tr).forEach(([tid, x]) => {
+    if (used.has(String(tid)) || P.wlRemove.some(r => String(r.tid) === String(tid))) return;
+    if (x.d) { if (!mv.ign[tid]) P.notIn.push({ tid, x }); }
+    else if (x.l && !mv.ign['wl:' + tid]) P.wlAdd.push({ tid, x });
+  });
+  P.notIn.sort((a, b) => cmpStr(b.x.d, a.x.d));
+  return P;
+}
+function tkMvNew(x, status) {
+  return { id: uid(), createdAt: nowIso(), updatedAt: nowIso(), title: x.t, notes: '', status, grade: null, watchedDate: status === 'watched' ? x.d : null, availableDate: null,
+    order: status === 'watched' ? nextMovieOrder() : null, tmdb: x.tmdb ? { id: x.tmdb, title: x.t, year: x.y ? String(x.y) : '', sure: true } : null, info: null };
+}
+async function tkPostChunks(path, key, items) {
+  const nf = [];
+  for (let i = 0; i < items.length; i += 100) {
+    const r = await trakt(path, { method: 'POST', body: { [key]: items.slice(i, i + 100) } });
+    ((r && r.not_found && r.not_found[key]) || []).forEach(x => nf.push(x.ids));
+    await sleep(1100);   // Trakt allows one write per second
+  }
+  return nf;
+}
+/** Apply a plan: update the tracker from Trakt, send your changes to Trakt, then remember both sides. */
+async function tkMvApply(mv, P) {
+  const log = [], keep = new Set(P.wlGone.map(g => g.m.id));
+  if (P.fromTrakt.length || P.wlAdd.length) mutate(() => {
+    for (const it of P.fromTrakt.slice().sort((a, b) => cmpStr(a.date, b.date))) {   // oldest first, so the watch-order numbers follow the dates
+      const t = findMovie(it.m.id); if (!t) continue;
+      if (it.kind === 'watched') { t.status = 'watched'; t.watchedDate = it.date; t.order = nextMovieOrder(); t.availableDate = null; log.push(`✓ ${t.title}: marked watched (${fmtDate(it.date)}) from Trakt`); }
+      else { t.watchedDate = it.date; log.push(`${t.title}: watch date ${it.old ? fmtDate(it.old) : 'blank'} → ${fmtDate(it.date)} (from Trakt)`); }
+      t.updatedAt = nowIso();
+    }
+    for (const it of P.wlAdd) { db.movies.push(tkMvNew(it.x, 'watchlist')); log.push(`+ ${it.x.t}: added to your watchlist from Trakt`); }
+  }, null);
+  const nfIds = [];
+  const hist = P.toTrakt.map(it => ({ ids: tkMvIds(it.m, it.tid), watched_at: it.date ? tkAt(it.date) : 'released' }));
+  if (hist.length) { nfIds.push(...await tkPostChunks('/sync/history', 'movies', hist)); P.toTrakt.forEach(it => log.push(`→ Trakt: ${it.m.title} watched${it.date ? ' ' + fmtDate(it.date) : ''}`)); }
+  const wl = P.wlPush.map(it => ({ ids: tkMvIds(it.m, it.tid) }));
+  if (wl.length) { nfIds.push(...await tkPostChunks('/sync/watchlist', 'movies', wl)); P.wlPush.forEach(it => log.push(`→ Trakt watchlist: added ${it.m.title}`)); }
+  if (P.wlRemove.length) { await tkPostChunks('/sync/watchlist/remove', 'movies', P.wlRemove.map(r => ({ ids: { trakt: +r.tid } }))); P.wlRemove.forEach(r => log.push(`→ Trakt watchlist: removed ${r.t || 'a movie'}`)); }
+  if (hist.length || wl.length || P.wlRemove.length) await tkMvFetch(mv);
+  // remember what both sides look like now
+  const find = tkMvFinder(mv), snap = {}, nfT = new Set(nfIds.map(i => i && i.tmdb).filter(Boolean)), nfK = new Set(nfIds.map(i => i && i.trakt).filter(Boolean));
+  for (const m of db.movies) {
+    if (keep.has(m.id) && mv.snap[m.id]) { snap[m.id] = mv.snap[m.id]; continue; }
+    const tid = find(m), x = tid ? mv.tr[tid] : null;
+    snap[m.id] = { tid: tid ? +tid : null, t: m.title, st: m.status, date: m.watchedDate || null, tdate: x ? x.d : null, tw: x ? x.l : false, nf: !x && ((m.tmdb && nfT.has(m.tmdb.id)) || (tid && nfK.has(+tid))) || undefined };
+  }
+  mv.snap = snap; mv.at = nowIso();
+  if (log.length) mv.log = [...log.map(t => ({ at: nowIso(), t })), ...mv.log].slice(0, 80);
+  mutate(() => { }, null);
+  if (log.length) enrichMoviesSoon();
+  return log;
+}
+function enrichMoviesSoon() { if (typeof enrichMovies === 'function' && tmdbKey() && needsInfo().length) setTimeout(() => enrichMovies(false), 1500); }
+/** Called from every Trakt sync. Reads Trakt only when something changed there. */
+async function tkMvSync({ manual = false, act = null, fetch = true } = {}) {
+  if (MV.running || !traktOn()) return;
+  const mv = tkMv(); MV.running = true;
+  try {
+    const key = act && act.movies ? `${act.movies.watched_at}|${act.movies.watchlisted_at}` : '';
+    if (fetch && (manual || !key || key !== mv.act || !mv.fetchedAt)) { TS.msg = 'Reading your Trakt movies…'; paintTrakt(); await tkMvFetch(mv); mv.act = key; }
+    if (!mv.ok) return;   // waiting for you to review the first-time preview
+    const P = tkMvPlan(mv), log = await tkMvApply(mv, P);
+    if (log.length) toast(`Movies synced with Trakt: ${log.length} change${log.length > 1 ? 's' : ''} (Updates → Trakt → Recent movie changes)`);
+  } finally { MV.running = false; }
+}
+/** After you edit movies here, send the change to Trakt a few seconds later. */
+function tkMvSoon() {
+  const d = db && db.sync && db.sync.trakt; if (!traktOn() || !d || !d.mv || !d.mv.ok) return;
+  clearTimeout(MV.timer); MV.timer = setTimeout(() => { if (!TS.running) tkMvSync({ fetch: false }).then(() => render()).catch(e => console.warn('movie sync', e)); }, 6000);
+}
+/* ---------- card section (Updates → Trakt) ---------- */
+function tkMvCardHtml() {
+  const d = db.sync.trakt; if (!d || !d.mv || !d.mv.fetchedAt) return '';
+  const mv = d.mv, P = tkMvPlan(mv), n = Object.keys(mv.tr).length;
+  const sec = (key, title, cnt, body) => !cnt ? '' : `<div class="upd-group"><div style="cursor:pointer" data-act="tkToggle" data-v="${key}"><b>${TS.open[key] ? '▾' : '▸'} ${title}</b> <span class="muted">(${cnt})</span></div>${TS.open[key] ? body : ''}</div>`;
+  const line = (inner, btns = '') => `<div class="upd-line"><span class="grow small">${inner}</span>${btns}</div>`;
+  const list = (arr, f) => arr.slice(0, 200).map(f).join('') + (arr.length > 200 ? line(`<span class="muted">…and ${arr.length - 200} more</span>`) : '');
+  let h = `<h3 style="margin-top:14px">Movies <span class="sub">watched, watch dates and watchlist · your star ratings stay here</span></h3>`;
+  if (!mv.ok) {
+    const parts = [
+      ['p1', 'Mark watched here (watched on Trakt)', P.fromTrakt.filter(x => x.kind === 'watched'), x => line(`<b>${esc(x.m.title)}</b> <span class="muted">watched ${fmtDate(x.date)}</span>`)],
+      ['p2', 'Watch dates that change to Trakt’s date', P.fromTrakt.filter(x => x.kind === 'date'), x => line(`<b>${esc(x.m.title)}</b> <span class="muted">${x.old ? fmtDate(x.old) : 'blank'} → ${fmtDate(x.date)}</span>`)],
+      ['p3', 'Send to Trakt as watched (with your date)', P.toTrakt, x => line(`<b>${esc(x.m.title)}</b> <span class="muted">${fmtDate(x.date)}</span>`)],
+      ['p4', 'Add to your watchlist here (on your Trakt watchlist)', P.wlAdd, x => line(`<b>${esc(x.x.t)}</b> <span class="muted">${x.x.y || ''}</span>`)],
+      ['p5', 'Add to your Trakt watchlist (on your watchlist here)', P.wlPush, x => line(`<b>${esc(x.m.title)}</b>`)],
+    ];
+    const total = parts.reduce((a, p) => a + p[2].length, 0);
+    const noIds = db.movies.filter(m => !tkMvFinder(mv)(m) && !tkMvIds(m, null)).length;
+    return h + `<div class="small" style="margin-bottom:6px">Found ${n} movies on Trakt; ${P.linked} match movies in your tracker. Here's what turning on movie sync would do. <b>Nothing has changed yet.</b></div>
+      ${parts.map(([k, t, arr, f]) => sec(k, t, arr.length, list(arr, f))).join('')}
+      ${P.undated.length ? `<div class="small muted">${P.undated.length} movies watched here have no watch date. They are <b>not</b> sent automatically; after turning on sync you can choose to send them (Trakt would use each movie's release date).</div>` : ''}
+      ${P.notIn.length ? `<div class="small muted">Plus ${P.notIn.length} movies you watched on Trakt that aren't in your tracker. You'll get a list to add them (nothing is added automatically).</div>` : ''}
+      ${noIds ? `<div class="small muted">${noIds} movies here have no TMDB match yet, so they can't be sent to Trakt until they get one (add your TMDB key under Movies below).</div>` : ''}
+      <div class="small muted" style="margin:6px 0">After this, it stays in sync on its own: changes on Trakt come here (Trakt’s date wins if both changed), and movies you mark watched or add to your watchlist here go to Trakt.</div>
+      <button class="btn primary" data-act="tkMvOn">Turn on movie sync${total ? ` (${total} change${total > 1 ? 's' : ''})` : ''}</button>`;
+  }
+  h += `<div class="small muted" style="margin:-4px 0 6px">On · ${P.linked} of ${db.movies.length} movies matched to Trakt · last synced ${mv.at ? ago(new Date(mv.at).getTime()) : 'never'} <a href="#" data-act="tkMvOff">turn off</a></div>`;
+  h += sec('mvNotIn', 'Watched on Trakt, not in your tracker', P.notIn.length,
+    line('<span class="muted">Add them as watched (with Trakt’s date; rate them here whenever you like), or hide them.</span>', `<button class="btn sm" data-act="tkMvAddAll">Add all ${P.notIn.length}</button><button class="btn sm ghost" data-act="tkMvIgnAll">Hide all</button>`)
+    + list(P.notIn, x => line(`<b>${esc(x.x.t)}</b> <span class="muted">${x.x.y || ''} · watched ${fmtDate(x.x.d)}</span>`, `<button class="btn sm primary" data-act="tkMvAdd" data-v="${x.tid}">+ Add</button><button class="btn sm ghost" data-act="tkMvIgn" data-v="${x.tid}">Hide</button>`)));
+  h += sec('mvUndated', 'Watched here with no date, not on Trakt', P.undated.length,
+    line('<span class="muted">Trakt needs a date, so it would use each movie’s release date. Or add dates here first (open a movie and set “Date watched”) and they sync on their own.</span>', `<button class="btn sm" data-act="tkMvUndated">Send all ${P.undated.length} to Trakt</button>`)
+    + list(P.undated, x => line(`<b>${esc(x.m.title)}</b>`, `<button class="btn sm ghost" data-act="tkMvUndated" data-id="${x.m.id}">Send</button>`)));
+  h += sec('mvGone', 'Removed from your Trakt watchlist', P.wlGone.length,
+    list(P.wlGone, x => line(`<b>${esc(x.m.title)}</b> <span class="muted">is still on your watchlist here</span>`, `<button class="btn sm" data-act="tkMvGoneDel" data-id="${x.m.id}">Remove here too</button><button class="btn sm ghost" data-act="tkMvGoneKeep" data-id="${x.m.id}">Keep (re-adds it on Trakt)</button>`)));
+  h += sec('mvLog', 'Recent movie changes', mv.log.length, mv.log.slice(0, 80).map(e => line(`${esc(e.t)} <span class="muted">· ${ago(new Date(e.at).getTime())}</span>`)).join(''));
+  return h;
+}
+Object.assign(actions, {
+  tkMvOn: async () => {
+    if (MV.running || TS.running) return toast('Trakt is busy syncing; try again in a few seconds');
+    const mv = tkMv(); mv.ok = true; MV.running = true;
+    toast('Turning on movie sync…');
+    try { const log = await tkMvApply(mv, tkMvPlan(mv)); toast(`Movie sync is on${log.length ? ` · ${log.length} change${log.length > 1 ? 's' : ''} made` : ''}`); }
+    catch (e) { alert('Movie sync stopped partway: ' + e.message + '\nIt will pick up where it left off next time.'); }
+    finally { MV.running = false; }
+    render();
+  },
+  tkMvUndated: async d => {
+    const mv = tkMv(), l = d.id ? [d.id] : tkMvPlan(mv).undated.map(x => x.m.id);
+    if (!d.id && !confirm(`Send ${l.length} movies to Trakt as watched? Trakt will record each one on its release date.`)) return;
+    l.forEach(id => { mv.undatedOk[id] = 1; });
+    try { await tkMvSync({ manual: true }); } catch (e) { alert('Could not reach Trakt: ' + e.message); }
+    render();
+  },
+  tkMvOff: () => { if (!confirm('Turn off movie sync with Trakt? Nothing is removed on either side.')) return; mutate(() => { const mv = tkMv(); mv.ok = false; mv.snap = {}; }, 'Movie sync turned off'); },
+  tkMvAdd: d => { const mv = tkMv(), x = mv.tr[d.v]; if (!x) return; mutate(() => { db.movies.push(tkMvNew(x, 'watched')); }, `Added “${x.t}” as watched (${fmtDate(x.d)})`); enrichMoviesSoon(); },
+  tkMvAddAll: () => { const l = tkMvPlan(tkMv()).notIn; if (!l.length || !confirm(`Add all ${l.length} movies as watched, with Trakt's watch dates?`)) return; mutate(() => { l.slice().sort((a, b) => cmpStr(a.x.d, b.x.d)).forEach(it => db.movies.push(tkMvNew(it.x, 'watched'))); }, `Added ${l.length} movies from Trakt`); enrichMoviesSoon(); },
+  tkMvIgn: d => mutate(() => { tkMv().ign[d.v] = 1; }, 'Hidden'),
+  tkMvIgnAll: () => { const l = tkMvPlan(tkMv()).notIn; mutate(() => { l.forEach(it => { tkMv().ign[it.tid] = 1; }); }, `Hid ${l.length} movies`); },
+  tkMvGoneDel: d => { const m = findMovie(d.id); if (!m) return; mutate(() => { db.movies = db.movies.filter(x => x.id !== m.id); delete tkMv().snap[m.id]; }, `Removed “${m.title}” from your watchlist`); },
+  tkMvGoneKeep: d => { const sn = tkMv().snap[d.id]; if (sn) { sn.tw = false; sn.st = '?'; } mutate(() => { }, 'Kept; it goes back on your Trakt watchlist'); },
+});
 
 // global search
 const gq = $('#gq'), gres = $('#gres');
