@@ -984,7 +984,7 @@ async function runSync(manual) {
   if (!shows.length && !movies.length) { if (manual) toast(unmatchedShows().length ? 'Link your shows to Trakt or TVmaze first' : 'Nothing to check yet'); return; }
   Object.assign(SY, { running: true, done: 0, total: shows.length + movies.length, error: null, phase: 'TV shows' }); paintSync();
   const results = [], errors = [];
-  for (const s of shows) { try { results.push({ showId: s.id, props: await proposalsForShow(s) }); } catch (e) { errors.push(`${s.name}: ${e.message}`); } SY.done++; paintSync(); await sleep(450); }
+  for (const s of shows) { try { results.push({ showId: s.id, props: await proposalsForShow(s) }); } catch (e) { errors.push(`${s.name}: ${e.message}`); } SY.done++; paintSync(); await sleep(traktSrcId(s) ? 2500 : 450); }
   SY.phase = 'movies';
   for (const m of movies) {
     try { const r = await proposalsForMovie(m); results.push({ movieId: m.id, props: r.props, tmdb: r.tmdb }); }
