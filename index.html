@@ -671,7 +671,6 @@ function renderHome() {
     </div>
   </div>`;
 }
-Object.assign(actions, { goUpNext: () => { ui.tab = 'tv'; ui.tv.view = 'next'; saveUi(); render(); window.scrollTo(0, 0); } });
 
 /* ================= TV ================= */
 function upcomingShows() {
@@ -2899,6 +2898,7 @@ function midFinale(s) { if (s.archived || s.status !== 'airing') return null; co
 const finaleIsMid = s => !!s.finaleDate && ((s.midFinale && s.midFinale.season === curSeason(s) && s.midFinale.date === s.finaleDate) || (calFor(s, s.finaleDate) || {}).type === 'mid_season_finale');
 
 Object.assign(actions, {
+  goUpNext: () => { ui.tab = 'tv'; ui.tv.view = 'next'; saveUi(); render(); window.scrollTo(0, 0); },
   fold: d => { ui.fold = ui.fold || {}; ui.fold[d.v] = !ui.fold[d.v]; saveUi(); render(); },
   goComedy: () => { ui.tab = 'comedy'; ui.cm.view = 'all'; saveUi(); render(); window.scrollTo(0, 0); },
   goMovies: () => { ui.tab = 'movies'; ui.mv.view = 'watched'; saveUi(); render(); window.scrollTo(0, 0); },
