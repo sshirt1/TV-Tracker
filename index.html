@@ -309,6 +309,7 @@ dialog h2{margin:0 0 14px;font-size:17px}
 .hsdet{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
 .hsdet h4{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:14px}
 .hsl td{padding:4px 6px}
+.card.shut>:not(h3){display:none!important}.card.shut>h3{margin-bottom:0}
 </style>
 <style>
 #auth{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px}
@@ -1156,9 +1157,9 @@ function renderUpdates() {
   return traktCardHtml() + `<div class="toolbar"><div id="syncProg" class="small muted" style="flex:1;min-width:240px">${syncProgHtml()}</div><button class="btn primary" data-act="syncNow" ${SY.running ? 'disabled' : ''}>Check for updates now</button></div>
     <div class="card"><h3>Updates to review <span class="sub">${ups.length}</span></h3>
       ${ups.length ? `<div class="toolbar"><button class="btn sm" data-act="applyAll">Apply all ${ups.length}</button><button class="btn sm ghost" data-act="dismissAll">Dismiss all</button></div>${groupHtml}` : '<div class="empty">Nothing waiting. New premiere dates, episode counts, finale dates, renewals and movie release dates show up here for you to approve. Nothing changes until you click Apply.</div>'}</div>
-    <div class="card"><h3>TV: linked to TVmaze <span class="sub">free, no account needed</span></h3>${matchHtml}
+    <div class="card ${isOpen('updTvm') ? '' : 'shut'}"><h3><button class="fold-btn" data-act="fold" data-v="updTvm">${isOpen('updTvm') ? '▾' : '▸'}</button><span class="h-link" data-act="fold" data-v="updTvm">TV backup source: TVmaze</span> <span class="sub">fills in season lengths and finale dates when Trakt hasn't, plus artwork · runs on its own</span></h3>${matchHtml}
       ${linked.length || skipped.length ? `<details style="margin-top:10px"><summary>Linked shows (${linked.length})${skipped.length ? ` · not on TVmaze (${skipped.length})` : ''}</summary><ul class="list-plain">${linked.map(x => `<li><span>${esc(x.name)} → <span class="muted">${esc(x.tvmaze.name)}${x.tvmaze.net ? ' (' + esc(x.tvmaze.net) + ')' : ''}</span></span><button class="btn sm ghost" data-act="unlinkShow" data-id="${x.id}">Unlink</button></li>`).join('')}${skipped.map(x => `<li><span>${esc(x.name)} <span class="muted">not on TVmaze</span></span><button class="btn sm ghost" data-act="unlinkShow" data-id="${x.id}">Try again</button></li>`).join('')}</ul></details>` : ''}</div>
-    <div class="card"><h3>Movies: TMDB details &amp; release dates <span class="sub">${key ? '<span style="color:var(--good)">connected</span>' : 'optional, needs your free key'}</span></h3>
+    <div class="card ${isOpen('updTmdb') ? '' : 'shut'}"><h3><button class="fold-btn" data-act="fold" data-v="updTmdb">${isOpen('updTmdb') ? '▾' : '▸'}</button><span class="h-link" data-act="fold" data-v="updTmdb">TMDB: movie &amp; special details, at-home release dates, recommendations</span> <span class="sub">${key ? '<span style="color:var(--good)">connected</span>' : 'optional, needs your free key'}</span></h3>
       <p class="small muted" style="margin-top:0">With a TMDB key, every movie gets its year, runtime, genres, director, cast, poster and summary, and the daily check looks up the US digital release date (or DVD/Blu-ray) for your watchlist. New movies you add are looked up automatically. The key is stored only in this browser. It isn't included in exports or backups.</p>
       ${key ? movieMatchCardHtml() : ''}
       ${key ? `<div class="toolbar"><span class="small">Key saved (…${esc(key.slice(-4))})</span><button class="btn sm" data-act="testTmdb">Test it</button><button class="btn sm danger" data-act="removeTmdb">Remove key</button></div>`
@@ -1522,9 +1523,10 @@ function recsAuto() { if (tmdbKey() && !needsInfo().length && (!db.sync.recs || 
 const TR = { running: false, done: 0, total: 0, phase: '' };
 const TV_SKIP_GENRES = [10763, 10764, 10767, 10766, 10762];   // news, reality, talk, soap, kids
 const TV_REC_WIN = { recent: ['Premiered in the last 3 months', -90, 0], m3: ['Next 3 months', 0, 92], m6: ['Next 6 months', 0, 183], y1: ['Next year', 0, 366] };
-const tvTaste = s => s.archived && s.archiveReason === 'dropped' ? 0 : s.favorite ? 2 : 1;
+const tvTaste = s => { if (s.archived && s.archiveReason === 'dropped') return 0; const t = typeof traktFor === 'function' && traktFor(s), depth = t && t.watched ? Math.min(1, t.watched / 40) : 0.3; return (s.favorite ? 3 : 1) * (1 + depth); };   // favorites count 3x; shows you watched a lot of count up to 2x
 async function tvTmdbId(s) {
   const map = db.sync.tvTmdb ||= {};
+  const tt = typeof traktFor === 'function' && traktFor(s); if (tt && tt.ids && tt.ids.tmdb) return (map[s.id] = tt.ids.tmdb);   // Trakt knows the exact TMDB show
   if (s.id in map) return map[s.id];
   let id = 0;
   try {
@@ -1556,13 +1558,13 @@ async function buildTvRecs(manual) {
         if (id) {
           const p = await tvPeopleOf(id), w = tvTaste(s);
           p.g.forEach(g => genres[g] = (genres[g] || 0) + w);
-          const add = ([pid, name], role, ww) => { let x = ppl.get(pid); if (!x) ppl.set(pid, x = { id: pid, name, w: 0, shows: [], role }); if (!x.shows.includes(s.name)) { x.shows.push(s.name); x.w += ww; } if (role === 'creator') x.role = 'creator'; };
+          const add = ([pid, name], role, ww) => { let x = ppl.get(pid); if (!x) ppl.set(pid, x = { id: pid, name, w: 0, shows: [], role }); if (!x.shows.includes(s.name)) { x.shows.push(s.name); x.w += ww; } if (s.favorite) x.fav = true; if (role === 'creator') x.role = 'creator'; };
           p.c.forEach(q => add(q, 'cast', w)); p.k.forEach(q => add(q, 'creator', w * 1.6));
         }
       } catch (e) { if (e.status === 401) throw e; }
       TR.done++; prog(); if (!cached) await sleep(110);
     }
-    const top = [...ppl.values()].filter(p => p.shows.length >= 2 || (p.role === 'creator' && p.w >= 2)).sort((a, b) => b.w - a.w).slice(0, 45);
+    const top = [...ppl.values()].filter(p => p.shows.length >= 2 || p.fav || (p.role === 'creator' && p.w >= 3)).sort((a, b) => b.w - a.w).slice(0, 60);
     Object.assign(TR, { done: 0, total: top.length + 4, phase: 'Checking what they have coming' }); prog();
     let gname = {}; try { const g = await tmdb('/genre/tv/list'); gname = Object.fromEntries((g.genres || []).map(x => [x.id, x.name])); } catch { }
     const lo = isoDay(new Date(Date.now() - 90 * 864e5)), hi = isoDay(new Date(Date.now() + 400 * 864e5)), items = new Map();
@@ -1792,7 +1794,7 @@ function renderData() {
       <p class="muted small" style="margin:0">Every change saves to this device instantly and to the cloud a second later. Other devices signed in to this account update automatically. If you're offline, changes wait on this device and upload when you reconnect.</p>
     </div>
     <div class="card"><h3>Cloud backups <span class="sub">daily, last 30</span></h3><p class="muted small" style="margin-top:0">A copy is kept each day you use the app, plus one before every import or restore.</p><div id="cloudBackups" class="muted small">Loading…</div></div>
-    <div class="card"><h3>Extra copy in a folder <span class="sub">optional · Chrome/Edge on a computer</span></h3>
+    <div class="card ${isOpen('bkFolder') ? '' : 'shut'}"><h3><button class="fold-btn" data-act="fold" data-v="bkFolder">${isOpen('bkFolder') ? '▾' : '▸'}</button><span class="h-link" data-act="fold" data-v="bkFolder">Extra copy in a folder</span> <span class="sub">optional · not needed: your data is saved to your account</span></h3>
       <div class="kv"><div>Save folder</div><div>${S.dir ? esc(S.dir.name) + (S.dirPerm === 'granted' ? '' : ' (needs reconnect)') : '<span class="muted">not set</span>'}</div>
       <div>Last folder save</div><div>${S.dir ? ago(S.lastFileSave) : '—'}</div>
       <div>Browser copy</div><div>${ago(S.lastLocalSave)}</div>
@@ -2927,7 +2929,7 @@ Object.assign(actions, {
 });
 
 /* ---------- v21 ---------- */
-const NET_ALIAS = { 'fox': 'FOX', 'cw': 'The CW', 'the cw': 'The CW', 'apple': 'Apple TV', 'apple tv+': 'Apple TV', 'apple tv': 'Apple TV', 'max': 'HBO Max', 'prime': 'Prime Video', 'amazon': 'Prime Video', 'amazon prime video': 'Prime Video', 'paramount+ with showtime': 'Paramount+' };
+const NET_ALIAS = { 'abc tv': 'ABC', 'bbc one': 'BBC', 'bbc two': 'BBC', 'bbc three': 'BBC', 'ctv comedy channel': 'CTV', 'hbo max': 'HBO', 'fox': 'FOX', 'cw': 'The CW', 'the cw': 'The CW', 'apple': 'Apple TV', 'apple tv+': 'Apple TV', 'apple tv': 'Apple TV', 'max': 'HBO', 'prime': 'Prime Video', 'amazon': 'Prime Video', 'amazon prime video': 'Prime Video', 'paramount+ with showtime': 'Paramount+' };
 const netNorm = n => { const v = String(n || '').trim(); return NET_ALIAS[v.toLowerCase()] || v; };
 function normalizeNetworks() {
   let n = 0; db.shows.forEach(s => { const v = netNorm(s.network); if (v !== (s.network || '')) { s.network = v; n++; } });
@@ -2937,7 +2939,7 @@ function normalizeNetworks() {
 function showLink(s) {
   const d = db.sync && db.sync.trakt, tid = d && d.links && d.links[s.id], t = tid && d.shows && d.shows[tid];
   if (tid && traktOn()) return { url: `https://trakt.tv/shows/${encodeURIComponent((t && t.ids && t.ids.slug) || tid)}`, label: 'Open on Trakt', icon: '↗' };
-  const w = watchUrl(s); return { url: w.url, label: w.label, icon: '▶' };
+  return { url: `https://trakt.tv/search/shows?query=${encodeURIComponent(s.name)}`, label: 'Search Trakt for this show', icon: '↗' };
 }
 Object.assign(actions, { tkMvLogClear: () => { mutate(() => { tkMv().log = []; }, 'Cleared the movie change list'); } });
 // global search
