@@ -2240,7 +2240,7 @@ async function trakt(path, { method = 'GET', body } = {}) {
   let t = traktTok(); if (!t) throw new Error('Trakt is not connected');
   if (t.exp < Date.now() / 1000 + 3600) t = await traktRefresh();
   const go = tok => fetch(TRAKT_API + path, { method, headers: { 'Content-Type': 'application/json', 'trakt-api-version': '2', 'trakt-api-key': TRAKT_ID, Authorization: 'Bearer ' + tok.access }, body: body ? JSON.stringify(body) : undefined });
-  let r; try { r = await go(t); } catch (e) { await sleep(15000); r = await go(t); }
+  let r; try { r = await go(t); } catch (e) { const m = TS.msg; TS.msg = 'Trakt asked to slow down. Waiting a minute…'; paintTrakt(); await sleep(61000); TS.msg = m; r = await go(t); }
   if (r.status === 401) { t = await traktRefresh(); r = await go(t); }
   if (r.status === 429) { await sleep(1000 * (+(r.headers.get('Retry-After')) || 2)); r = await go(t); }
   if (!r.ok) { const e = new Error('Trakt error ' + r.status); e.status = r.status; throw e; }
@@ -2310,7 +2310,7 @@ async function traktSync(manual) {
       const todo = Object.values(shows).filter(t => !t.pAt || t.pLast !== t.lastAt || t.pAired !== t.aired || Date.now() - new Date(t.pAt) > (t.left > 0 ? 1 : 7) * 864e5);
       todo.sort((a, b) => (a.pAt || '').localeCompare(b.pAt || '')).splice(80);
       i = 0; let fails = 0;
-      for (const t of todo) { TS.msg = `Checking what's next to watch… ${++i} of ${todo.length}`; paintTrakt(); try { await traktProgress(t); fails = 0; } catch (e) { if (e.status === 401) throw e; if (++fails >= 3) break; } await sleep(300); }
+      for (const t of todo) { TS.msg = `Checking what's next to watch… ${++i} of ${todo.length}`; paintTrakt(); try { await traktProgress(t); fails = 0; } catch (e) { if (e.status === 401) throw e; if (++fails >= 2) break; } await sleep(1100); }
       Object.values(shows).forEach(t => { if (t.pAt && t.left === 0) t.next = null; });
     }
     if (manual || !d.cal || Date.now() - new Date(d.cal.at) > 6 * 3600e3) {
