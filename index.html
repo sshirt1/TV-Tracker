@@ -756,7 +756,7 @@ function renderTV() {
       <div class="card" style="padding:6px 8px">
       ${list.length ? `<table class="tvt"><thead><tr>${th('name', 'Show')}${th('ep', 'Latest episode')}<th></th>${traktOn() ? th('left', 'Watched <span class="muted" style="font-weight:400">(Trakt)</span>') : ''}${th('status', 'Status')}${th('key', 'Key date')}</tr></thead><tbody>
       ${list.map(s => `<tr>
-        <td><button class="star ${s.favorite ? 'on' : ''}" data-act="toggleFav" data-id="${s.id}" title="${s.favorite ? 'Remove from favorites' : 'Add to favorites'}">${s.favorite ? '★' : '☆'}</button><span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span>${renewBadge(s)}${s.notes ? ` <span class="muted small" title="${esc(s.notes)}">📝</span>` : ''}<a class="watch" href="${esc(watchUrl(s).url)}" target="_blank" rel="noopener" title="${esc(watchUrl(s).label)}">▶</a></td>
+        <td><button class="star ${s.favorite ? 'on' : ''}" data-act="toggleFav" data-id="${s.id}" title="${s.favorite ? 'Remove from favorites' : 'Add to favorites'}">${s.favorite ? '★' : '☆'}</button><span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span>${renewBadge(s)}${s.notes ? ` <span class="muted small" title="${esc(s.notes)}">📝</span>` : ''}<a class="watch" href="${esc(showLink(s).url)}" target="_blank" rel="noopener" title="${esc(showLink(s).label)}">${showLink(s).icon}</a></td>
         <td class="ep">${epCell(s)}</td><td class="plus">${!s.archived && s.status === 'airing' ? plusBtn(s) : ''}</td>${traktOn() ? `<td class="small tkc">${traktCell(s)}</td>` : ''}
         <td>${s.archived ? `<span class="small">${s.archiveReason === 'dropped' ? '✕ Dropped' : '✓ Completed'}</span> <span class="muted small">${fmtDate((s.archivedAt || '').slice(0, 10))}</span>` : `<span class="status ro st-${s.status}" title="${esc(STATUS_HELP[s.status])}. Click the show name to change it.">${STATUSES[s.status]}</span>`}</td>
         <td class="small">${keyDateCell(s)}</td>
@@ -2388,6 +2388,7 @@ async function traktSync(manual) {
         if (x.seasons) { watched = 0; last = null; for (const se of x.seasons) { if (!se.number) continue; for (const ep of se.episodes || []) { watched++; if (!last || epGt([se.number, ep.number], last)) last = [se.number, ep.number]; } } }
         shows[ids.trakt] = { title: sh.title, year: sh.year, ids: { trakt: ids.trakt, slug: ids.slug, tvdb: ids.tvdb, imdb: ids.imdb, tmdb: ids.tmdb }, status: sh.status || '', network: sh.network || '', img: ((sh.images || {}).poster || [])[0] || old.img || '', aired, watched, left: Math.max(0, aired - watched), lastAt: x.last_watched_at || '', lastEp: last, lastAired: old.lastAired || null, next: old.next || null, pAt: old.pAt || '', pLast: old.pLast || '', pAired: old.pAired || 0 };
       }
+      Object.values(d.links).forEach(tid => { if (tid && !shows[tid] && d.shows[tid]) shows[tid] = { ...d.shows[tid], watched: 0, left: d.shows[tid].aired || 0, lastEp: null, lastAt: '' }; });
       d.shows = shows; d.act = actKey; d.pv = 3;
       // link your shows to Trakt shows: same name first, then TVmaze's TVDB/IMDb ids
       const byName = {};
@@ -2420,7 +2421,12 @@ async function traktSync(manual) {
       const c = await trakt(`/calendars/my/shows/${today()}/33?extended=full,images`).catch(e => { if (e.status === 401) throw e; return null; });
       if (c) d.cal = { v: 2, at: nowIso(), items: (c || []).map(x => ({ at: x.first_aired, s: x.episode.season, e: x.episode.number, title: x.episode.title || '', type: x.episode.episode_type || '', show: x.show.title, tid: x.show.ids.trakt, net: x.show.network || '', img: ((x.show.images || {}).poster || [])[0] || '' })) };
     }
-    let filled = 0;
+    let filled = 0; normalizeNetworks();
+    db.shows.forEach(s => {
+      if (!s.archived || s.archiveReason !== 'dropped' || s.epMode === 'date') return;
+      const t = traktFor(s); if (!t || !t.pAt || !t.lastEp) return;
+      const e = epCode(...t.lastEp); if (s.episode !== e) { s.episode = e; s.updatedAt = nowIso(); filled++; }
+    });
     db.shows.forEach(s => {
       if (!s.archived || s.archiveReason === 'dropped' || s.episode || s.epMode === 'date') return;
       const t = traktFor(s); if (!t || !t.pAt) return;
@@ -2579,7 +2585,7 @@ function traktCardHtml() {
 function tkNewShow(t, archived) {
   const live = /returning|production|planned|upcoming/i.test(t.status);
   const fin = archived && t.left === 0 && t.lastEp ? epCode(...t.lastEp) : '';
-  return { id: uid(), createdAt: nowIso(), updatedAt: nowIso(), name: t.title, epMode: 'number', episode: fin, episodesInSeason: null, network: t.network || '', status: live && !/production|planned|upcoming/i.test(t.status) ? 'airing' : 'pending', favorite: false, notes: '', returnDate: null, finaleDate: null, finaleDismissed: null, renewedThrough: null, archived: !!archived, archiveReason: archived ? 'completed' : null, archivedAt: archived ? nowIso() : null, tvmaze: null, tvmazeSkip: false };
+  return { id: uid(), createdAt: nowIso(), updatedAt: nowIso(), name: t.title, epMode: 'number', episode: fin, episodesInSeason: null, network: netNorm(t.network), status: live && !/production|planned|upcoming/i.test(t.status) ? 'airing' : 'pending', favorite: false, notes: '', returnDate: null, finaleDate: null, finaleDismissed: null, renewedThrough: null, archived: !!archived, archiveReason: archived ? 'completed' : null, archivedAt: archived ? nowIso() : null, tvmaze: null, tvmazeSkip: false };
 }
 function tkFindDialog(s) {
   openDialog(`<h2>Find “${esc(s.name)}” on Trakt</h2><div id="tkFindRes" class="muted">Searching…</div><div class="dlg-acts"><button class="btn" type="button" data-dlg="tkNotOnTrakt" data-id="${s.id}">It's not on Trakt</button><span class="spacer"></span><button class="btn" type="button" data-dlg="cancel">Cancel</button></div>`, () => false);
@@ -2831,7 +2837,7 @@ function tkMvCardHtml() {
     + list(P.notIn, x => line(`<b>${esc(x.x.t)}</b> <span class="muted">${x.x.y || ''}${x.x.d ? ' · watched ' + fmtDate(x.x.d) : ''}</span>`, `<button class="btn sm primary" data-act="tkMvAdd" data-v="${x.tid}">+ Movie</button><button class="btn sm" data-act="tkMvSpecial" data-v="${x.tid}">🎤 Special…</button><button class="btn sm ghost" data-act="tkMvIgn" data-v="${x.tid}">Hide</button>`)));
   h += sec('mvGone', 'Removed from your Trakt watchlist', P.wlGone.length,
     list(P.wlGone, x => line(`<b>${esc(x.m.title)}</b> <span class="muted">is still on your watchlist here</span>`, `<button class="btn sm" data-act="tkMvGoneDel" data-id="${x.m.id}">Remove here too</button><button class="btn sm ghost" data-act="tkMvGoneKeep" data-id="${x.m.id}">Keep (re-adds it on Trakt)</button>`)));
-  h += sec('mvLog', 'Recent movie changes', mv.log.length, mv.log.slice(0, 120).map(e => line(`${esc(e.t)} <span class="muted">· ${ago(new Date(e.at).getTime())}</span>`)).join(''));
+  h += sec('mvLog', 'Recent movie changes', mv.log.length, (mv.log.length ? '<div style="margin:4px 0 6px"><button class="btn sm ghost" data-act="tkMvLogClear">Clear this list</button></div>' : '') + mv.log.slice(0, 120).map(e => line(`${esc(e.t)} <span class="muted">· ${ago(new Date(e.at).getTime())}</span>`)).join(''));
   return h;
 }
 Object.assign(actions, {
@@ -2920,6 +2926,20 @@ Object.assign(actions, {
   tkCalDays: d => { ui.cs.tkDays = +d.v || 14; saveUi(); render(); },
 });
 
+/* ---------- v21 ---------- */
+const NET_ALIAS = { 'fox': 'FOX', 'cw': 'The CW', 'the cw': 'The CW', 'apple': 'Apple TV', 'apple tv+': 'Apple TV', 'apple tv': 'Apple TV', 'max': 'HBO Max', 'prime': 'Prime Video', 'amazon': 'Prime Video', 'amazon prime video': 'Prime Video', 'paramount+ with showtime': 'Paramount+' };
+const netNorm = n => { const v = String(n || '').trim(); return NET_ALIAS[v.toLowerCase()] || v; };
+function normalizeNetworks() {
+  let n = 0; db.shows.forEach(s => { const v = netNorm(s.network); if (v !== (s.network || '')) { s.network = v; n++; } });
+  if (ui.tv.network && ui.tv.network !== '(none)' && !db.shows.some(s => s.network === ui.tv.network)) { ui.tv.network = ''; saveUi(); }
+  return n;
+}
+function showLink(s) {
+  const d = db.sync && db.sync.trakt, tid = d && d.links && d.links[s.id], t = tid && d.shows && d.shows[tid];
+  if (tid && traktOn()) return { url: `https://trakt.tv/shows/${encodeURIComponent((t && t.ids && t.ids.slug) || tid)}`, label: 'Open on Trakt', icon: '↗' };
+  const w = watchUrl(s); return { url: w.url, label: w.label, icon: '▶' };
+}
+Object.assign(actions, { tkMvLogClear: () => { mutate(() => { tkMv().log = []; }, 'Cleared the movie change list'); } });
 // global search
 const gq = $('#gq'), gres = $('#gres');
 gq.addEventListener('input', () => {
