@@ -2288,7 +2288,7 @@ $('#importFile').addEventListener('change', async e => {
 /* ================= Trakt: what you've WATCHED (separate from "latest aired", which only you change) ================= */
 const TRAKT_ID = 'kMwfFTtD_nffyWLanrFVXERAaOQvR_SYV-yHJshY4aQ', TRAKT_API = 'https://api.trakt.tv', TRAKT_AUTH = 'https://auth.trakt.tv';
 const TS = { running: false, msg: '', err: '', refreshing: null, open: {} };
-const traktRedirect = () => location.hostname === 'localhost' ? location.origin + location.pathname : location.origin + '/';
+const traktRedirect = () => location.origin + location.pathname.replace(/index\.html$/, '');   // works at a site root (Netlify) or in a folder (GitHub Pages)
 const traktCanConnect = () => location.protocol === 'https:' || location.hostname === 'localhost';
 function traktTok() { try { return JSON.parse(localStorage.getItem('mt-trakt') || 'null'); } catch { return null; } }
 function traktSetTok(t) {
