@@ -263,6 +263,26 @@ dialog h2{margin:0 0 14px;font-size:17px}
 .list-plain{list-style:none;margin:0;padding:0;max-height:260px;overflow:auto}
 .list-plain li{display:flex;justify-content:space-between;gap:10px;padding:5px 2px;border-bottom:1px solid var(--line);font-size:13px;align-items:center}
 .hide{display:none!important}
+.csgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:14px 12px;padding:2px 0 8px}
+.cst{display:flex;flex-direction:column;gap:3px;font-size:12px;line-height:1.25;min-width:0}
+.cst .pimg{position:relative;aspect-ratio:2/3;border-radius:8px;overflow:hidden;background:var(--panel2);display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform .12s,box-shadow .12s}
+.cst .pimg img{width:100%;height:100%;object-fit:cover;display:block}
+.cst .pimg:hover{transform:translateY(-2px);box-shadow:0 4px 14px rgba(0,0,0,.2)}
+.cst .ph{padding:8px;text-align:center;color:var(--muted);font-weight:600;font-size:12px}
+.cst .wb{position:absolute;left:6px;bottom:6px;background:rgba(0,0,0,.75);color:#fff;font-weight:700;font-size:11px;border-radius:5px;padding:2px 6px;font-variant-numeric:tabular-nums}
+.cst .wb.past{background:var(--danger)}
+.cst .kind{align-self:flex-start;min-width:0}
+.cst .t{font-weight:600;cursor:pointer;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cst small{color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cst .nowb{margin-top:2px}
+.k-midfinale{color:var(--renewed);background:color-mix(in srgb,var(--renewed) 13%,transparent);border:1px dashed var(--renewed)}
+.pcol{width:42px;padding-right:2px}
+.mthumb{width:34px;height:51px;object-fit:cover;border-radius:4px;display:block;cursor:pointer;background:var(--panel2)}
+.fold-btn{border:0;background:none;color:var(--muted);cursor:pointer;font-size:12px;padding:0 6px 0 0}
+.card.fold:not(.open) h3{margin-bottom:0}
+.h-link{cursor:pointer}.h-link:hover{color:var(--accent)}
+.h-go{cursor:pointer;color:var(--muted);font-weight:400}.h-go:hover{color:var(--accent)}
+.seg-mini{display:inline-flex;gap:4px;margin-right:6px}
 </style>
 <style>
 #auth{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px}
@@ -583,13 +603,13 @@ function renderHome() {
     <div class="card"><h3>Coming soon <span class="sub">${cd.future.length} dated${cd.out.length ? ' · ' + cd.out.length + ' out now' : ''}${cd.tba.length ? ' · ' + cd.tba.length + ' TBA' : ''}</span></h3>
       ${cd.future.length ? `<div class="soon">${cd.future.slice(0, 8).map(i => csRow(i)).join('')}</div>` : '<div class="empty">Nothing with a date yet.</div>'}
       <div style="margin-top:8px"><button class="btn sm" data-act="goComing">All coming soon →</button></div></div>
-    <div class="card"><h3>Specials in progress <span class="sub">${prog.length}</span></h3>${progHtml(prog)}</div>
-    <div class="card"><h3>TV at a glance</h3>
+    ${foldCard('homeProg', 'Specials in progress', String(prog.length), progHtml(prog), 'goComedy')}
+    ${foldCard('homeTv', 'TV at a glance', `${active.length} active shows`, `
       <div class="chips">${Object.keys(STATUSES).map(k => `<button class="chip" data-act="tvFilter" data-v="${k}">${STATUSES[k]}<span class="n">${cnt(k)}</span></button>`).join('')}
       <button class="chip" data-act="tvFilter" data-v="archived">Archived<span class="n">${db.shows.length - active.length}</span></button></div>
-      <div style="margin-top:12px">${networkBarsHtml(5)}</div></div>
-    <div class="card"><h3>Recently watched movies <span class="sub">${wl.length} on watchlist</span></h3>
-      ${recent.length ? `<table><tbody>${recent.map(m => `<tr><td class="num">${m.order}</td><td>${esc(m.title)}</td><td>${gradeHtml(m)}</td><td class="muted small">${fmtDate(m.watchedDate)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No movies yet</div>'}
+      <div style="margin-top:12px">${networkBarsHtml(5)}</div>`, 'goTV')}
+    <div class="card"><h3><span class="h-link" data-act="goMovies" title="Open the Movies tab">Recently watched movies</span> <span class="sub">${wl.length} on watchlist</span><span class="spacer"></span><span class="h-go" data-act="goMovies" title="Open the Movies tab">→</span></h3>
+      ${recent.length ? `<table><tbody>${recent.map(m => `<tr><td class="pcol">${m.info && m.info.poster ? `<img class="mthumb" src="${TMDB_IMG}w92${esc(m.info.poster)}" alt="" loading="lazy" data-act="editMovie" data-id="${m.id}">` : ''}</td><td><span class="name" data-act="editMovie" data-id="${m.id}" style="cursor:pointer">${esc(m.title)}</span> <span class="muted small">#${m.order ?? ''}</span></td><td>${gradeHtml(m)}</td><td class="muted small">${fmtDate(m.watchedDate)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No movies yet</div>'}
       <div style="margin-top:8px"><button class="btn sm" data-act="addMovie">+ Add movie</button></div></div>
     <div class="card"><h3>Sync &amp; backup</h3><div class="kv"><div>Status</div><div>${esc(s.long)}</div><div>Last synced</div><div>${ago(C.lastSave)}</div><div>Copy on this device</div><div>${ago(S.lastLocalSave)}</div></div>
       <button class="btn sm" data-act="goData">Manage →</button> <button class="btn sm" data-act="exportJson">Export now</button></div>
@@ -666,7 +686,6 @@ function renderTV() {
     </div>
     <div class="grid2 ${ui.tv.netsHidden ? 'side-collapsed' : ''}"><div>
       ${f.view === 'recs' ? tvRecsHtml() : f.view === 'next' ? traktNextHtml() : `${showAttn ? attentionHtml() : ''}
-      ${showSoon ? `<div class="card"><h3>Returning soon</h3>${soonHtml(upcomingShows())}</div>` : ''}
       <div class="card" style="padding:6px 8px">
       ${list.length ? `<table class="tvt"><thead><tr>${th('name', 'Show')}${th('ep', 'Latest episode')}<th></th>${traktOn() ? th('left', 'Watched <span class="muted" style="font-weight:400">(Trakt)</span>') : ''}${th('status', 'Status')}${th('key', 'Key date')}</tr></thead><tbody>
       ${list.map(s => `<tr>
@@ -708,7 +727,7 @@ const curEp = s => (epParse(s.episode) || [0, 0])[1];
 /** Latest episode has reached the season's episode count. */
 const seasonOver = s => s.epMode !== 'date' && !!s.episodesInSeason && !!epParse(s.episode) && curEp(s) >= s.episodesInSeason;
 /** Airing show whose season looks finished (episode count reached or finale date arrived) and hasn't been answered yet. */
-const finaleReached = s => !s.archived && s.status === 'airing' && s.finaleDismissed !== curSeason(s) && (seasonOver(s) || (!!s.finaleDate && s.finaleDate <= today()));
+const finaleReached = s => !s.archived && s.status === 'airing' && s.finaleDismissed !== curSeason(s) && (seasonOver(s) || (!!s.finaleDate && s.finaleDate <= today() && !finaleIsMid(s)));
 /** The next +1 starts a new season (S+1 E1) rather than the next episode. */
 const nextIsNewSeason = s => s.epMode !== 'date' && (!s.episode || s.status === 'renewed' || s.status === 'upcoming' || seasonOver(s));
 function renewBadge(s) {
@@ -732,7 +751,11 @@ function keyDateCell(s) {
     const what = s.epMode === 'date' ? 'Returns' : epParse(s.episode) ? 'New season' : 'New series';
     return s.returnDate ? `<span class="kind k-tv">${what}</span> ${fmtDate(s.returnDate)} · <b>${countdown(s.returnDate)}</b>` : `<span class="kind k-tv">${what}</span> <span class="muted">TBA</span>`;
   }
-  if (s.status === 'airing' && s.finaleDate) return `<span class="kind k-finale">S${curSeason(s)} finale</span> ${fmtDate(s.finaleDate)} · <b>${countdown(s.finaleDate)}</b>`;
+  if (s.status === 'airing') {
+    const mid = midFinale(s), fm = finaleIsMid(s);
+    if (mid && (!s.finaleDate || fm || mid.date < s.finaleDate)) return `<span class="kind k-midfinale" title="The season continues after a break">S${curSeason(s)} mid-season finale</span> ${fmtDate(mid.date)} · <b>${countdown(mid.date)}</b>`;
+    if (s.finaleDate) return `<span class="kind ${fm ? 'k-midfinale' : 'k-finale'}">S${curSeason(s)} ${fm ? 'mid-season ' : ''}finale</span> ${fmtDate(s.finaleDate)} · <b>${countdown(s.finaleDate)}</b>`;
+  }
   if (s.status === 'renewed') return `<button class="btn sm ghost" data-act="setPremiere" data-id="${s.id}" title="Enter the premiere date; the show moves to Upcoming">📅 Add premiere date</button>`;
   if (s.status === 'pending') return `<button class="btn sm ghost" data-act="markRenewed" data-id="${s.id}" title="Move this show to Renewed">Mark renewed</button>`;
   return '';
@@ -757,7 +780,7 @@ function attentionHtml() {
 }
 
 /* ================= COMING SOON ================= */
-const KIND = { tv: 'Premiere', finale: 'Finale', movie: 'Movie', comedy: 'Comedy' };
+const KIND = { tv: 'Premiere', finale: 'Season finale', midfinale: 'Mid-season finale', movie: 'Movie', comedy: 'Comedy' };
 const releaseSearchUrl = t => `https://www.google.com/search?q=${encodeURIComponent(t + ' movie digital DVD release date')}`;
 function comingData(kind) {
   const t = today(), items = [];
@@ -765,20 +788,24 @@ function comingData(kind) {
     if (s.archived) return;
     const net = s.network ? s.network + ' · ' : '';
     if (s.status === 'upcoming') items.push({ kind: 'tv', date: s.returnDate, title: s.name, sub: net + (s.epMode === 'date' ? 'Returns' : epParse(s.episode) ? 'Season ' + (curSeason(s) + 1) + ' premiere' : 'New series'), act: 'editShow', id: s.id, now: s.returnDate && s.returnDate <= t ? `<button class="btn sm primary" data-act="nowAiring" data-id="${s.id}">Now airing</button>` : '' });
-    else if (s.status === 'airing' && s.finaleDate && s.finaleDate >= t) items.push({ kind: 'finale', date: s.finaleDate, title: s.name, sub: net + `Season ${curSeason(s)} finale` + (s.episodesInSeason ? ` (episode ${s.episodesInSeason})` : ''), act: 'editShow', id: s.id });
+    else if (s.status === 'airing') {
+      const mid = midFinale(s), fm = finaleIsMid(s);
+      if (mid && s.finaleDate !== mid.date) items.push({ kind: 'midfinale', date: mid.date, title: s.name, sub: net + `Season ${curSeason(s)}, episode ${mid.e} · the season continues after a break`, act: 'editShow', id: s.id });
+      if (s.finaleDate && s.finaleDate >= t) items.push({ kind: fm ? 'midfinale' : 'finale', date: s.finaleDate, title: s.name, sub: net + (fm ? `Season ${curSeason(s)} · the season continues after a break` : `Season ${curSeason(s)} finale` + (s.episodesInSeason ? ` (episode ${s.episodesInSeason})` : '')), act: 'editShow', id: s.id });
+    }
   });
   db.movies.filter(m => m.status === 'watchlist').forEach(m => items.push({ kind: 'movie', date: m.availableDate, title: m.title, sub: '', act: 'editMovie', id: m.id, now: m.availableDate && m.availableDate <= t ? `<button class="btn sm" data-act="markWatched" data-id="${m.id}">Mark watched</button>` : '' }));
   db.comedians.forEach(c => c.specials.forEach(s => {
     if (s.status === 'upcoming') items.push({ kind: 'comedy', date: s.releaseDate, title: s.title, sub: c.name, act: 'editSpecial', id: s.id });
     else if (s.status === 'to_watch' && s.releaseDate && s.releaseDate <= t && daysUntil(s.releaseDate) >= -30) items.push({ kind: 'comedy', date: s.releaseDate, title: s.title, sub: c.name + ' · on your to-watch list', act: 'editSpecial', id: s.id, now: safeUrl(s.link) ? `<a class="btn sm" href="${esc(safeUrl(s.link))}" target="_blank" rel="noopener">▶ Watch</a>` : '' });
   }));
-  const counts = { all: items.length, tv: items.filter(i => i.kind === 'tv' || i.kind === 'finale').length, movie: items.filter(i => i.kind === 'movie').length, comedy: items.filter(i => i.kind === 'comedy').length };
-  const l = kind === 'all' ? items : items.filter(i => i.kind === kind || (kind === 'tv' && i.kind === 'finale'));
+  const counts = { all: items.length, tv: items.filter(i => i.kind === 'tv' || /finale/.test(i.kind)).length, movie: items.filter(i => i.kind === 'movie').length, comedy: items.filter(i => i.kind === 'comedy').length };
+  const l = kind === 'all' ? items : items.filter(i => i.kind === kind || (kind === 'tv' && /finale/.test(i.kind)));
   const byDate = (a, b) => cmpStr(a.date, b.date) || cmpStr(sortName(a.title), sortName(b.title));
   return {
     counts,
-    out: l.filter(i => i.date && i.date <= t && i.kind !== 'finale').sort(byDate),
-    future: l.filter(i => i.date && (i.date > t || (i.kind === 'finale' && i.date === t))).sort(byDate),
+    out: l.filter(i => i.date && i.date <= t && !/finale/.test(i.kind)).sort(byDate),
+    future: l.filter(i => i.date && (i.date > t || (/finale/.test(i.kind) && i.date === t))).sort(byDate),
     tba: l.filter(i => !i.date).sort((a, b) => cmpStr(a.kind, b.kind) || cmpStr(sortName(a.title), sortName(b.title))),
   };
 }
@@ -790,12 +817,12 @@ function renderComing() {
   const k = ui.cs.kind, d = comingData(k);
   const chip = (v, l) => `<button class="chip ${k === v ? 'on' : ''}" data-act="csKind" data-v="${v}">${l}<span class="n">${d.counts[v]}</span></button>`;
   return `<div class="toolbar"><div class="chips">${chip('all', 'Everything')}${chip('tv', 'TV')}${chip('movie', 'Movies')}${chip('comedy', 'Comedy')}</div><span class="spacer"></span>
-      <button class="btn" data-act="addUpcomingShow">+ Upcoming show</button><button class="btn" data-act="addWatchlist">+ Watchlist movie</button><button class="btn" data-act="addUpcomingSpecial">+ Upcoming special</button></div>
+      <button class="btn sm ghost" data-act="csPosters" title="Switch between posters and a compact list">${csPosters() ? '☰ List view' : '🖼 Poster view'}</button><button class="btn" data-act="addUpcomingShow">+ Upcoming show</button><button class="btn" data-act="addWatchlist">+ Watchlist movie</button><button class="btn" data-act="addUpcomingSpecial">+ Upcoming special</button></div>
     ${k === 'all' || k === 'tv' ? attentionHtml() : ''}
-    ${d.out.length ? `<div class="card"><h3>Out now <span class="sub">premiered, released, or available to watch at home</span></h3><div class="soon">${d.out.map(i => csRow(i, daysUntil(i.date) === 0 ? 'Today' : i.kind === 'movie' ? 'Available' : 'Out now')).join('')}</div></div>` : ''}
-    <div class="card"><h3>Coming up <span class="sub">${d.future.length}</span></h3>${d.future.length ? `<div class="soon">${d.future.map(i => csRow(i)).join('')}</div>` : '<div class="empty">Nothing dated yet. Give an upcoming show a premiere date, a watchlist movie its at-home date, or a special its release date.</div>'}</div>
+    ${d.out.length ? `<div class="card"><h3>Out now <span class="sub">premiered, released, or available to watch at home</span></h3>${csList(d.out, i => daysUntil(i.date) === 0 ? 'Today' : i.kind === 'movie' ? 'Available' : 'Out now')}</div>` : ''}
+    <div class="card"><h3>Coming up <span class="sub">${d.future.length}</span></h3>${d.future.length ? `${csList(d.future)}` : '<div class="empty">Nothing dated yet. Give an upcoming show a premiere date, a watchlist movie its at-home date, or a special its release date.</div>'}</div>
     ${k === 'all' || k === 'tv' ? traktCalHtml() : ''}
-    ${d.tba.length ? `<div class="card"><h3>Date TBA <span class="sub">${d.tba.length}</span></h3><div class="soon">${d.tba.map(i => csRow(i, 'TBA')).join('')}</div></div>` : ''}`;
+    ${d.tba.length ? `<div class="card"><h3>Date TBA <span class="sub">${d.tba.length}</span></h3>${csList(d.tba, () => 'TBA')}</div>` : ''}`;
 }
 
 /* ================= ONLINE UPDATES: TVmaze (TV, no key) + TMDB (movies, your key) ================= */
@@ -861,9 +888,16 @@ async function proposalsForShow(s) {
   const curS = seasons.find(x => x.number === cur), nextS = seasons.find(x => x.number === cur + 1);
   const maxS = seasons.reduce((m, x) => Math.max(m, x.number || 0), 0);
   if (curS && s.status === 'airing') {
-    const fi = await src.finale(curS), count = fi && fi.count, fd = fi && fi.date;
+    const mid = src.mid ? await src.mid(curS) : null;
+    let fi = await src.finale(curS); if (fi && mid && fi.count === mid.e) fi = null;   // TVmaze's count can stop at the mid-season break
+    const count = fi && fi.count, fd = fi && fi.date;
     if (count && count !== s.episodesInSeason) add('count', count, `Season ${cur} has ${count} episodes`);
     if (count && fd && fd !== s.finaleDate) add('finale', fd, `Season ${cur} finale (episode ${count}) ${fd < t ? 'aired' : 'airs'} ${fmtDate(fd)}`);
+    if (mid && mid.date) {
+      const stale = !fi && ((s.finaleDate && s.finaleDate === mid.date) || s.episodesInSeason === mid.e);
+      const known = s.midFinale && s.midFinale.season === cur && s.midFinale.date === mid.date && s.midFinale.e === mid.e;
+      if (stale || (!known && mid.date >= t)) add('midfinale', `${cur}|${mid.e}|${mid.date}`, `Episode ${mid.e} (${fmtDate(mid.date)}) is the season ${cur} mid-season finale; the season continues after a break.${stale ? ' Applying also clears the finale date and episode count on file, which pointed at this episode.' : ''}`);
+    }
   }
   if (nextS) {
     const pd = nextS.premiereDate;
@@ -1022,6 +1056,7 @@ function applyUpdateInner(u) {
   const s = findShow(u.showId); if (!s) return; const cur = curSeason(s);
   if (u.kind === 'count') { s.episodesInSeason = u.value; s.finaleDismissed = null; }
   if (u.kind === 'finale') { s.finaleDate = u.value; s.finaleDismissed = null; }
+  if (u.kind === 'midfinale') { const [se, e, date] = String(u.value).split('|'); s.midFinale = { season: +se, e: +e, date }; if (s.finaleDate === date) s.finaleDate = null; if (s.episodesInSeason === +e) s.episodesInSeason = null; s.finaleDismissed = null; }
   if (u.kind === 'premiere') { s.status = 'upcoming'; s.returnDate = u.value; if (cur && !(s.renewedThrough > cur)) s.renewedThrough = cur + 1; }
   if (u.kind === 'renewed') { s.status = 'renewed'; if (cur && !(s.renewedThrough > cur)) s.renewedThrough = cur + 1; }
   if (u.kind === 'renewThru') s.renewedThrough = u.value;
@@ -1346,10 +1381,10 @@ function renderMovies() {
     </div>`;
   } else {
     main = `<div class="card" style="padding:6px 8px">
-      ${list.length ? `<table><thead><tr>${f.view === 'watched' ? th('order', '#', 'num') : ''}${th('title', 'Title')}${f.view === 'watched' ? th('grade', 'My rating') + th('date', 'Watched') : th('avail', 'Available') + th('added', 'Added') + '<th></th>'}</tr></thead><tbody>
-      ${list.map(m => `<tr>${f.view === 'watched' ? `<td class="num">${m.order ?? ''}</td>` : ''}
+      ${list.length ? `<table><thead><tr>${ui.mv.posters !== false ? (f.view === 'watched' ? th('order', '#', 'pcol') : '<th class="pcol"></th>') : f.view === 'watched' ? th('order', '#', 'num') : ''}${th('title', 'Title')}${f.view === 'watched' ? th('grade', 'My rating') + th('date', 'Watched') : th('avail', 'Available') + th('added', 'Added') + '<th></th>'}</tr></thead><tbody>
+      ${list.map(m => `<tr>${ui.mv.posters !== false ? `<td class="pcol">${m.info && m.info.poster ? `<img class="mthumb" src="${TMDB_IMG}w92${esc(m.info.poster)}" alt="" loading="lazy" data-act="editMovie" data-id="${m.id}">` : '<span class="mthumb"></span>'}</td>` : f.view === 'watched' ? `<td class="num">${m.order ?? ''}</td>` : ''}
         <td><span class="name" data-act="editMovie" data-id="${m.id}" style="cursor:pointer">${esc(m.title)}</span>${m.notes ? ` <span class="muted small" title="${esc(m.notes)}">📝</span>` : ''}${m.info ? `<div class="msub">${esc(infoLine(m.info, true))}${m.status === 'watchlist' && m.info.theatrical && !m.availableDate ? ` · in theaters ${fmtDate(m.info.theatrical)}` : ''}</div>` : ''}</td>
-        ${f.view === 'watched' ? `<td>${m.grade ? gradeHtml(m) : '<span class="muted small">not rated</span>'}</td><td class="small muted">${fmtDate(m.watchedDate)}</td>`
+        ${f.view === 'watched' ? `<td>${m.grade ? gradeHtml(m) : '<span class="muted small">not rated</span>'}</td><td class="small muted">${fmtDate(m.watchedDate)}${ui.mv.posters !== false && m.order ? `<div title="Watch order (the order you logged movies in)">#${m.order}</div>` : ''}</td>`
           : `<td class="small">${availHtml(m)}</td><td class="small muted">${fmtDate((m.createdAt || '').slice(0, 10))}</td>`}
         ${f.view === 'watchlist' ? `<td class="rowacts"><button class="btn sm" data-act="markWatched" data-id="${m.id}">Mark watched</button></td>` : ''}</tr>`).join('')}
       </tbody></table>` : `<div class="empty">${f.view === 'watchlist' && !wl.length ? 'Your watchlist is empty. Use “+ Watchlist” to save movies to see later.' : 'No movies match these filters.'}</div>`}
@@ -1362,7 +1397,7 @@ function renderMovies() {
       <span class="yr"><input id="mvY1" type="number" min="1900" max="2100" placeholder="From year" value="${esc(f.y1 || '')}" data-change="mvY1" title="Released in or after"><span class="muted">–</span><input id="mvY2" type="number" min="1900" max="2100" placeholder="To year" value="${esc(f.y2 || '')}" data-change="mvY2" title="Released in or before"></span>
       ${people || f.view === 'recs' ? '' : `<select id="mvSortSel" data-change="mvSortSel" title="Sort">${[['order', f.view === 'watched' ? 'Watch order' : 'Release date'], ['title', 'Title'], ...(f.view === 'watched' ? [['grade', 'My rating'], ['date', 'Date watched']] : []), ['year', 'Year released'], ['runtime', 'Runtime']].map(([v, l]) => `<option value="${v}" ${f.sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`}
       <input id="mvQ" type="search" placeholder="${people ? 'Find a person…' : 'Filter title, director, actor…'}" value="${esc(f.q)}" data-input="mvQ">
-      <button class="btn primary" data-act="addMovie">+ Add movie</button>
+      ${people || f.view === 'recs' ? '' : `<button class="btn sm ghost" data-act="mvPosters" title="Show or hide poster thumbnails">${ui.mv.posters !== false ? '☰ Hide posters' : '🖼 Posters'}</button>`}<button class="btn primary" data-act="addMovie">+ Add movie</button>
       <button class="btn" data-act="addWatchlist">+ Watchlist</button>
     </div>
     ${active.length ? `<div class="filterbar small"><span class="muted">Filtered by</span> ${active.map(([k, l]) => `<button class="chip on" data-act="mvClear" data-v="${k}" title="Remove this filter">${esc(l)} ✕</button>`).join('')} <button class="btn sm ghost" data-act="mvClear" data-v="all">Clear all</button>${people ? '' : `<span class="muted">· ${list.length} movie${list.length === 1 ? '' : 's'}</span>`}</div>` : ''}
@@ -1648,7 +1683,7 @@ function renderComedy() {
       <button class="btn primary" data-act="addComedian">+ Add comedian</button>
     </div>
     ${(() => { const a = spAnnounced().length, o = spToCheck().length; return (a || o) && !q ? `<div class="card attn" style="padding:10px 14px"><span class="small">${a ? `<b>📅 ${a} newly announced special${a > 1 ? 's' : ''}</b> from your comedians${o ? ' · ' : ''}` : ''}${o ? `${o} TMDB match${o > 1 ? 'es' : ''} to confirm` : ''}</span> <button class="btn sm" data-act="goUpdates">Review</button></div>` : ''; })()}
-    ${prog.length && (f.view === 'all' || f.view === 'in_progress') && !q ? `<div class="card"><h3>In progress <span class="sub">${prog.length}</span></h3>${progHtml(prog)}</div>` : ''}
+    ${prog.length && (f.view === 'all' || f.view === 'in_progress') && !q ? (f.view === 'in_progress' ? `<div class="card"><h3>In progress <span class="sub">${prog.length}</span></h3>${progHtml(prog)}</div>` : foldCard('cmProg', 'In progress', String(prog.length), progHtml(prog))) : ''}
     <div class="card">
       <div class="legend" style="margin:0 0 6px"><span><i style="background:var(--good-bg);outline:1px solid var(--good)"></i>Good</span><span><i style="background:var(--okay-bg);outline:1px solid var(--okay)"></i>Okay</span><span><i style="background:var(--bad-bg);outline:1px solid var(--bad)"></i>Not good</span><span><i style="outline:1px dashed var(--muted)"></i>Not seen yet</span><span><i style="background:var(--accent-soft);outline:1px solid var(--accent)"></i>In progress</span><span>📅 Coming soon</span><span>🎧 Listened (audio)</span><span>🔗 Has link</span><span class="muted">#&nbsp;= order you first watched them</span></div>
       ${list.length ? list.map(([c, sps]) => {
@@ -2276,17 +2311,17 @@ async function traktSync(manual) {
     let act = null; try { act = await trakt('/sync/last_activities'); } catch { }
     const actKey = act && act.episodes ? String(act.episodes.watched_at) : '';
     const recent = d.at && Date.now() - new Date(d.at) < 6 * 3600e3;
-    if (manual || !recent || !actKey || actKey !== d.act || d.pv !== 2 || !Object.keys(d.shows).length) {
-      const w = await traktAll('/sync/watched/shows?extended=full');
+    if (manual || !recent || !actKey || actKey !== d.act || d.pv !== 3 || !Object.keys(d.shows).length) {
+      const w = await traktAll('/sync/watched/shows?extended=full,images');
       const shows = {};
       for (const x of w || []) {
         const sh = x.show || {}, ids = sh.ids || {}; if (!ids.trakt) continue;
         const old = d.shows[ids.trakt] || {}, aired = sh.aired_episodes || 0;
         let watched = old.pAt ? old.watched || 0 : 0, last = old.pAt ? old.lastEp || null : null;
         if (x.seasons) { watched = 0; last = null; for (const se of x.seasons) { if (!se.number) continue; for (const ep of se.episodes || []) { watched++; if (!last || epGt([se.number, ep.number], last)) last = [se.number, ep.number]; } } }
-        shows[ids.trakt] = { title: sh.title, year: sh.year, ids: { trakt: ids.trakt, slug: ids.slug, tvdb: ids.tvdb, imdb: ids.imdb, tmdb: ids.tmdb }, status: sh.status || '', network: sh.network || '', aired, watched, left: Math.max(0, aired - watched), lastAt: x.last_watched_at || '', lastEp: last, lastAired: old.lastAired || null, next: old.next || null, pAt: old.pAt || '', pLast: old.pLast || '', pAired: old.pAired || 0 };
+        shows[ids.trakt] = { title: sh.title, year: sh.year, ids: { trakt: ids.trakt, slug: ids.slug, tvdb: ids.tvdb, imdb: ids.imdb, tmdb: ids.tmdb }, status: sh.status || '', network: sh.network || '', img: ((sh.images || {}).poster || [])[0] || old.img || '', aired, watched, left: Math.max(0, aired - watched), lastAt: x.last_watched_at || '', lastEp: last, lastAired: old.lastAired || null, next: old.next || null, pAt: old.pAt || '', pLast: old.pLast || '', pAired: old.pAired || 0 };
       }
-      d.shows = shows; d.act = actKey; d.pv = 2;
+      d.shows = shows; d.act = actKey; d.pv = 3;
       // link your shows to Trakt shows: same name first, then TVmaze's TVDB/IMDb ids
       const byName = {};
       Object.values(shows).forEach(t => { const k = normName(t.title); if (!byName[k] || (t.lastAt > byName[k].lastAt)) byName[k] = t; });
@@ -2313,10 +2348,10 @@ async function traktSync(manual) {
       for (const t of todo) { TS.msg = `Checking what's next to watch… ${++i} of ${todo.length}`; paintTrakt(); try { await traktProgress(t); fails = 0; } catch (e) { if (e.status === 401) throw e; if (++fails >= 2) break; } await sleep(1100); }
       Object.values(shows).forEach(t => { if (t.pAt && t.left === 0) t.next = null; });
     }
-    if (manual || !d.cal || Date.now() - new Date(d.cal.at) > 6 * 3600e3) {
+    if (manual || !d.cal || d.cal.v !== 2 || Date.now() - new Date(d.cal.at) > 6 * 3600e3) {
       TS.msg = 'Loading the episode calendar…'; paintTrakt();
-      const c = await trakt(`/calendars/my/shows/${today()}/33?extended=full`).catch(e => { if (e.status === 401) throw e; return null; });
-      if (c) d.cal = { at: nowIso(), items: (c || []).map(x => ({ at: x.first_aired, s: x.episode.season, e: x.episode.number, title: x.episode.title || '', type: x.episode.episode_type || '', show: x.show.title, tid: x.show.ids.trakt, net: x.show.network || '' })) };
+      const c = await trakt(`/calendars/my/shows/${today()}/33?extended=full,images`).catch(e => { if (e.status === 401) throw e; return null; });
+      if (c) d.cal = { v: 2, at: nowIso(), items: (c || []).map(x => ({ at: x.first_aired, s: x.episode.season, e: x.episode.number, title: x.episode.title || '', type: x.episode.episode_type || '', show: x.show.title, tid: x.show.ids.trakt, net: x.show.network || '', img: ((x.show.images || {}).poster || [])[0] || '' })) };
     }
     let filled = 0;
     db.shows.forEach(s => {
@@ -2350,8 +2385,10 @@ async function traktShowSource(tid) {
   const day = iso => iso ? isoDay(new Date(iso)) : null;
   const show = await trakt(`/shows/${tid}?extended=full`), ss = await trakt(`/shows/${tid}/seasons?extended=full`);
   const seasons = (ss || []).filter(x => x.number > 0 && x.number < 500).map(x => ({ number: x.number, premiereDate: day(x.first_aired), episodeOrder: x.episode_count || null }));
+  const epsOf = {}, getEps = n => epsOf[n] || (epsOf[n] = trakt(`/shows/${tid}/seasons/${n}?extended=full`));
   return { name: 'Trakt', seasons, ended: /ended|canceled/i.test(show.status || ''),
-    finale: async se => { const eps = await trakt(`/shows/${tid}/seasons/${se.number}?extended=full`); const f = (eps || []).find(e => /^(season|series)_finale$/.test(e.episode_type || '')); return f ? { count: f.number, date: day(f.first_aired) } : null; } };
+    mid: async se => { const m = ((await getEps(se.number)) || []).filter(e => e.episode_type === 'mid_season_finale').pop(); return m ? { e: m.number, date: day(m.first_aired) } : null; },
+    finale: async se => { const eps = await getEps(se.number); const f = (eps || []).find(e => /^(season|series)_finale$/.test(e.episode_type || '')); return f ? { count: f.number, date: day(f.first_aired) } : null; } };
 }
 /** For a show you've finished on Trakt: its final episode code, if your tracker shows something else. */
 function tkFinal(s, t) {
@@ -2395,15 +2432,23 @@ function traktNextHtml() {
 /* ---------- episode calendar (Coming Soon tab) ---------- */
 function traktCalHtml() {
   const d = db.sync.trakt; if (!traktOn() || !d || !d.cal) return '';
-  const days = ui.cs.tkDays || 14, end = isoDay(new Date(Date.now() + days * 864e5)), mine = new Set(Object.values(d.links || {}).filter(Boolean).map(String));
-  const items = d.cal.items.filter(i => { const day = isoDay(new Date(i.at)); return day >= today() && day <= end && (!ui.cs.tkMine || mine.has(String(i.tid))); }).sort((a, b) => cmpStr(a.at, b.at));
+  const days = ui.cs.tkDays === 33 ? 33 : 14, end = isoDay(new Date(Date.now() + days * 864e5)), mine = new Set(Object.values(d.links || {}).filter(Boolean).map(String));
+  const inWin = d.cal.items.filter(i => { const day = isoDay(new Date(i.at)); return day >= today() && day <= end; });
+  const others = inWin.filter(i => !mine.has(String(i.tid))), otherShows = new Set(others.map(i => i.tid)).size;
+  const items = inWin.filter(i => !ui.cs.tkMine || mine.has(String(i.tid))).sort((a, b) => cmpStr(a.at, b.at));
   const groups = new Map(); items.forEach(i => { const k = isoDay(new Date(i.at)); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(i); });
   const tag = t => ({ series_premiere: 'Series premiere', season_premiere: 'Season premiere', mid_season_finale: 'Mid-season finale', season_finale: 'Season finale', series_finale: 'Series finale', mid_season_premiere: 'Returns' })[t] || '';
   const label = k => { const n = daysUntil(k); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : parseDay(k).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }); };
-  return `<div class="card"><h3>📺&nbsp;Every upcoming episode <span class="sub">shows you follow on Trakt · data from Trakt</span><span class="spacer"></span>
-      <button class="chip ${ui.cs.tkMine ? 'on' : ''}" data-act="tkCalMine" title="Only shows that are on your list here">Only my list</button>
-      <button class="chip" data-act="tkCalDays">${days === 14 ? 'Next 2 weeks ▾' : 'Next month ▴'}</button></h3>
-    ${!items.length ? '<div class="empty">No episodes in this window.</div>' : [...groups.entries()].map(([k, l]) => `<div class="tk-day">${esc(label(k))}</div><div class="soon">${l.map(i => `<div class="soon-item"><span class="when">${new Date(i.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>${tag(i.type) ? `<span class="kind k-finale">${tag(i.type)}</span>` : ''}<span class="grow"><b>${esc(i.show)}</b> <span class="muted small">${esc(epCode(i.s, i.e))}${i.title ? ' · ' + esc(i.title) : ''}${i.net ? ' · ' + esc(i.net) : ''}</span></span></div>`).join('')}</div>`).join('')}
+  const sid = i => { const e = Object.entries(d.links || {}).find(([, v]) => String(v) === String(i.tid)); return e ? e[0] : ''; };
+  const time = i => new Date(i.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const tile = i => { const id = sid(i); return posterTile({ img: tkImg(i.img) || (id ? showPoster(findShow(id)) : ''), title: i.show, when: time(i), kind: tag(i.type), kindCls: i.type === 'mid_season_finale' ? 'k-midfinale' : 'k-finale', sub: epCode(i.s, i.e) + (i.title ? ' · ' + i.title : ''), act: id ? 'editShow' : '', id }); };
+  const row = i => `<div class="soon-item"><span class="when">${time(i)}</span>${tag(i.type) ? `<span class="kind ${i.type === 'mid_season_finale' ? 'k-midfinale' : 'k-finale'}">${tag(i.type)}</span>` : ''}<span class="grow"><b>${esc(i.show)}</b> <span class="muted small">${esc(epCode(i.s, i.e))}${i.title ? ' · ' + esc(i.title) : ''}${i.net ? ' · ' + esc(i.net) : ''}</span></span></div>`;
+  const hideTip = ui.cs.tkMine ? `Showing only shows in your tracker. Click to also show the ${otherShows} you follow on Trakt but haven't added here.` : `Hide the ${otherShows} show${otherShows > 1 ? 's' : ''} you follow on Trakt but haven't added to your tracker`;
+  return `<div class="card"><h3>📺&nbsp;Every upcoming episode <span class="sub">from Trakt: every show you watch or follow there</span><span class="spacer"></span>
+      <span class="seg-mini">${[[14, 'Next 2 weeks'], [33, 'Next month']].map(([n, l]) => `<button class="chip ${days === n ? 'on' : ''}" data-act="tkCalDays" data-v="${n}">${l}</button>`).join('')}</span>
+      ${otherShows || ui.cs.tkMine ? `<button class="chip ${ui.cs.tkMine ? 'on' : ''}" data-act="tkCalMine" title="${esc(hideTip)}">${ui.cs.tkMine ? '✓ ' : ''}Only shows in my tracker</button>` : ''}</h3>
+    <div class="small muted" style="margin:-4px 0 8px">${items.length} episode${items.length === 1 ? '' : 's'} in the ${days === 14 ? 'next 2 weeks' : 'next month'}${ui.cs.tkMine && others.length ? ` · ${others.length} hidden from show${otherShows > 1 ? 's' : ''} not in your tracker` : !ui.cs.tkMine && otherShows ? ` · includes ${otherShows} show${otherShows > 1 ? 's' : ''} you follow on Trakt but haven't added here` : ''}</div>
+    ${!items.length ? '<div class="empty">No episodes in this window.</div>' : [...groups.entries()].map(([k, l]) => `<div class="tk-day">${esc(label(k))}</div>${csPosters() ? `<div class="csgrid">${l.map(tile).join('')}</div>` : `<div class="soon">${l.map(row).join('')}</div>`}`).join('')}
   </div>`;
 }
 /* ---------- Trakt card + "Trakt check" (Updates tab) ---------- */
@@ -2740,6 +2785,70 @@ Object.assign(actions, {
   tkMvIgnAll: () => { const l = tkMvPlan(tkMv()).notIn; mutate(() => { l.forEach(it => { tkMv().ign[it.tid] = 1; }); }, `Hid ${l.length} movies`); },
   tkMvGoneDel: d => { const m = findMovie(d.id); if (!m) return; mutate(() => { db.movies = db.movies.filter(x => x.id !== m.id); delete tkMv().snap[m.id]; }, `Removed “${m.title}” from your watchlist`); },
   tkMvGoneKeep: d => { const sn = tkMv().snap[d.id]; if (sn) { sn.tw = false; sn.st = '?'; } mutate(() => { }, 'Kept; it goes back on your Trakt watchlist'); },
+});
+
+/* ---------- v18: posters, collapsible cards, mid-season finales ---------- */
+const tkImg = p => p ? 'https://' + String(p).replace(/^https?:\/\//, '') : '';
+const IMGC = (() => { try { return JSON.parse(localStorage.getItem('mt-img') || '{}'); } catch { return {}; } })();
+const imgQ = []; let imgBusy = false;
+/** TVmaze poster for shows Trakt has no picture for (cached in this browser only) */
+async function runImgQ() {
+  imgBusy = true; let n = 0;
+  while (imgQ.length) {
+    const s = imgQ.shift();
+    try { const d = await tvm(`/shows/${s.tvmaze.id}`); IMGC['s' + s.id] = (d.image && (d.image.medium || d.image.original)) || ''; n++; } catch { IMGC['s' + s.id] = ''; }
+    await sleep(300);
+  }
+  try { localStorage.setItem('mt-img', JSON.stringify(IMGC)); } catch { }
+  imgBusy = false; if (n) render();
+}
+function showPoster(s) {
+  if (!s) return '';
+  const d = db.sync.trakt, tid = d && d.links && d.links[s.id];
+  const t = tid && d.shows && d.shows[tid]; if (t && t.img) return tkImg(t.img);
+  const c = tid && d.cal && d.cal.items.find(i => String(i.tid) === String(tid) && i.img); if (c) return tkImg(c.img);
+  const k = 's' + s.id; if (IMGC[k]) return IMGC[k];
+  if (!(k in IMGC) && s.tvmaze && s.tvmaze.id && !imgQ.includes(s)) { imgQ.push(s); if (!imgBusy) runImgQ(); }
+  return '';
+}
+function itemPoster(i) {
+  if (i.kind === 'tv' || i.kind === 'finale' || i.kind === 'midfinale') return showPoster(findShow(i.id));
+  if (i.kind === 'movie') { const m = findMovie(i.id); return m && m.info && m.info.poster ? TMDB_IMG + 'w185' + m.info.poster : ''; }
+  if (i.kind === 'comedy') { const [, s] = findSpecial(i.id); return s && s.info && s.info.poster ? TMDB_IMG + 'w185' + s.info.poster : ''; }
+  return '';
+}
+function posterTile({ img, title, when, whenCls = '', kind, kindCls = '', sub, act, id, extra = '' }) {
+  const a = act ? `data-act="${act}" data-id="${id}"` : '';
+  return `<div class="cst"><span class="pimg" ${a} title="${esc(title)}">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span class="ph">${esc(title)}</span>`}${when ? `<span class="wb ${whenCls}">${esc(when)}</span>` : ''}</span>${kind ? `<span class="kind ${kindCls}">${esc(kind)}</span>` : ''}<span class="t" ${a}>${esc(title)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}${extra}</div>`;
+}
+function csTile(i, label) {
+  const [w, c] = label ? [label, ''] : whenText(i.date);
+  return posterTile({ img: itemPoster(i), title: i.title, when: w, whenCls: c, kind: KIND[i.kind], kindCls: 'k-' + i.kind, sub: [i.sub, i.date && fmtDate(i.date)].filter(Boolean).join(' · '), act: i.act, id: i.id, extra: i.now ? `<span class="nowb">${i.now}</span>` : '' });
+}
+const csPosters = () => ui.cs.posters !== false;
+const csList = (l, label) => csPosters() ? `<div class="csgrid">${l.map(i => csTile(i, label && label(i))).join('')}</div>` : `<div class="soon">${l.map(i => csRow(i, label && label(i))).join('')}</div>`;
+
+/** A card that starts collapsed; its title can jump to a tab. */
+const isOpen = k => !!(ui.fold && ui.fold[k]);
+function foldCard(key, title, sub, body, go) {
+  const o = isOpen(key);
+  return `<div class="card fold ${o ? 'open' : ''}"><h3><button class="fold-btn" data-act="fold" data-v="${key}" title="${o ? 'Collapse' : 'Expand'}">${o ? '▾' : '▸'}</button><span class="h-link" ${go ? `data-act="${go}" title="Open"` : `data-act="fold" data-v="${key}"`}>${title}</span>${sub ? ` <span class="sub">${sub}</span>` : ''}<span class="spacer"></span>${go ? `<span class="h-go" data-act="${go}" title="Open">→</span>` : ''}</h3>${o ? body : ''}</div>`;
+}
+
+/** Mid-season finales: saved from an update, else Trakt's episode calendar (display only) */
+function calFor(s, day) { const d = db.sync.trakt, tid = d && d.links && d.links[s.id]; if (!tid || !d.cal) return null; return d.cal.items.find(i => String(i.tid) === String(tid) && isoDay(new Date(i.at)) === day) || null; }
+function calMid(s) { const d = db.sync.trakt, tid = d && d.links && d.links[s.id]; if (!tid || !d.cal) return null; const i = d.cal.items.find(i => String(i.tid) === String(tid) && i.type === 'mid_season_finale' && i.s === curSeason(s)); return i ? { e: i.e, date: isoDay(new Date(i.at)) } : null; }
+function midFinale(s) { if (s.archived || s.status !== 'airing') return null; const m = s.midFinale && s.midFinale.season === curSeason(s) ? s.midFinale : calMid(s); return m && m.date >= today() ? m : null; }
+const finaleIsMid = s => !!s.finaleDate && ((s.midFinale && s.midFinale.season === curSeason(s) && s.midFinale.date === s.finaleDate) || (calFor(s, s.finaleDate) || {}).type === 'mid_season_finale');
+
+Object.assign(actions, {
+  fold: d => { ui.fold = ui.fold || {}; ui.fold[d.v] = !ui.fold[d.v]; saveUi(); render(); },
+  goComedy: () => { ui.tab = 'comedy'; ui.cm.view = 'all'; saveUi(); render(); window.scrollTo(0, 0); },
+  goMovies: () => { ui.tab = 'movies'; ui.mv.view = 'watched'; saveUi(); render(); window.scrollTo(0, 0); },
+  goTV: () => { ui.tab = 'tv'; ui.tv.view = ''; ui.tv.status = 'active'; saveUi(); render(); window.scrollTo(0, 0); },
+  csPosters: () => { ui.cs.posters = !csPosters(); saveUi(); render(); },
+  mvPosters: () => { ui.mv.posters = ui.mv.posters === false; saveUi(); render(); },
+  tkCalDays: d => { ui.cs.tkDays = +d.v || 14; saveUi(); render(); },
 });
 
 // global search
