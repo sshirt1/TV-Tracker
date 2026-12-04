@@ -2240,7 +2240,7 @@ async function trakt(path, { method = 'GET', body } = {}) {
   let t = traktTok(); if (!t) throw new Error('Trakt is not connected');
   if (t.exp < Date.now() / 1000 + 3600) t = await traktRefresh();
   const go = tok => fetch(TRAKT_API + path, { method, headers: { 'Content-Type': 'application/json', 'trakt-api-version': '2', 'trakt-api-key': TRAKT_ID, Authorization: 'Bearer ' + tok.access }, body: body ? JSON.stringify(body) : undefined });
-  let r = await go(t);
+  let r; try { r = await go(t); } catch (e) { await sleep(15000); r = await go(t); }
   if (r.status === 401) { t = await traktRefresh(); r = await go(t); }
   if (r.status === 429) { await sleep(1000 * (+(r.headers.get('Retry-After')) || 2)); r = await go(t); }
   if (!r.ok) { const e = new Error('Trakt error ' + r.status); e.status = r.status; throw e; }
@@ -2276,7 +2276,7 @@ async function traktSync(manual) {
     let act = null; try { act = await trakt('/sync/last_activities'); } catch { }
     const actKey = act && act.episodes ? String(act.episodes.watched_at) : '';
     const recent = d.at && Date.now() - new Date(d.at) < 6 * 3600e3;
-    if (manual || !recent || !actKey || actKey !== d.act || !Object.keys(d.shows).length) {
+    if (manual || !recent || !actKey || actKey !== d.act || d.pv !== 2 || !Object.keys(d.shows).length) {
       const w = await traktAll('/sync/watched/shows?extended=full');
       const shows = {};
       for (const x of w || []) {
@@ -2286,7 +2286,7 @@ async function traktSync(manual) {
         if (x.seasons) { watched = 0; last = null; for (const se of x.seasons) { if (!se.number) continue; for (const ep of se.episodes || []) { watched++; if (!last || epGt([se.number, ep.number], last)) last = [se.number, ep.number]; } } }
         shows[ids.trakt] = { title: sh.title, year: sh.year, ids: { trakt: ids.trakt, slug: ids.slug, tvdb: ids.tvdb, imdb: ids.imdb, tmdb: ids.tmdb }, status: sh.status || '', network: sh.network || '', aired, watched, left: Math.max(0, aired - watched), lastAt: x.last_watched_at || '', lastEp: last, lastAired: old.lastAired || null, next: old.next || null, pAt: old.pAt || '', pLast: old.pLast || '', pAired: old.pAired || 0 };
       }
-      d.shows = shows; d.act = actKey;
+      d.shows = shows; d.act = actKey; d.pv = 2;
       // link your shows to Trakt shows: same name first, then TVmaze's TVDB/IMDb ids
       const byName = {};
       Object.values(shows).forEach(t => { const k = normName(t.title); if (!byName[k] || (t.lastAt > byName[k].lastAt)) byName[k] = t; });
@@ -2308,14 +2308,15 @@ async function traktSync(manual) {
       }
       // exact next episode for your linked shows (only the ones that changed)
       const todo = Object.values(shows).filter(t => !t.pAt || t.pLast !== t.lastAt || t.pAired !== t.aired || Date.now() - new Date(t.pAt) > (t.left > 0 ? 1 : 7) * 864e5);
-      i = 0;
-      for (const t of todo) { TS.msg = `Checking what's next to watch… ${++i} of ${todo.length}`; paintTrakt(); try { await traktProgress(t); } catch (e) { if (e.status === 401) throw e; } await sleep(120); }
+      todo.sort((a, b) => (a.pAt || '').localeCompare(b.pAt || '')).splice(80);
+      i = 0; let fails = 0;
+      for (const t of todo) { TS.msg = `Checking what's next to watch… ${++i} of ${todo.length}`; paintTrakt(); try { await traktProgress(t); fails = 0; } catch (e) { if (e.status === 401) throw e; if (++fails >= 3) break; } await sleep(300); }
       Object.values(shows).forEach(t => { if (t.pAt && t.left === 0) t.next = null; });
     }
     if (manual || !d.cal || Date.now() - new Date(d.cal.at) > 6 * 3600e3) {
       TS.msg = 'Loading the episode calendar…'; paintTrakt();
-      const c = await trakt(`/calendars/my/shows/${today()}/33?extended=full`);
-      d.cal = { at: nowIso(), items: (c || []).map(x => ({ at: x.first_aired, s: x.episode.season, e: x.episode.number, title: x.episode.title || '', type: x.episode.episode_type || '', show: x.show.title, tid: x.show.ids.trakt, net: x.show.network || '' })) };
+      const c = await trakt(`/calendars/my/shows/${today()}/33?extended=full`).catch(e => { if (e.status === 401) throw e; return null; });
+      if (c) d.cal = { at: nowIso(), items: (c || []).map(x => ({ at: x.first_aired, s: x.episode.season, e: x.episode.number, title: x.episode.title || '', type: x.episode.episode_type || '', show: x.show.title, tid: x.show.ids.trakt, net: x.show.network || '' })) };
     }
     let filled = 0;
     db.shows.forEach(s => {
