@@ -283,6 +283,17 @@ dialog h2{margin:0 0 14px;font-size:17px}
 .h-link{cursor:pointer}.h-link:hover{color:var(--accent)}
 .h-go{cursor:pointer;color:var(--muted);font-weight:400}.h-go:hover{color:var(--accent)}
 .seg-mini{display:inline-flex;gap:4px;margin-right:6px}
+.home2{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:14px;align-items:start}
+.home2>.hs-stats{grid-column:1/-1}
+.hcol{display:flex;flex-direction:column;gap:14px;min-width:0}
+.hcol>.card{margin:0}
+.stgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.stcol{background:var(--panel2);border-radius:10px;padding:10px 12px}
+.stl{font-size:12px;font-weight:700;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em}
+.str{display:flex;justify-content:space-between;padding:2px 0;font-size:13px}
+.str b{font-size:15px;font-variant-numeric:tabular-nums}
+.hun td{padding:5px 4px;vertical-align:middle}
+.wkimg{width:22px;height:33px;object-fit:cover;border-radius:3px;background:var(--panel2)}
 </style>
 <style>
 #auth{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px}
@@ -589,32 +600,78 @@ function render() {
 }
 
 /* ================= HOME ================= */
+/* ---- Home stats: TV episodes from Trakt history (cached in this browser), movies + specials from their watch dates ---- */
+let HS = (() => { try { return JSON.parse(localStorage.getItem('mt-hist') || 'null'); } catch { return null; } })(), hsBusy = false;
+async function loadHistStats() {
+  if (hsBusy || !traktOn() || (HS && Date.now() - new Date(HS.at) < 6 * 3600e3)) return;
+  hsBusy = true;
+  try {
+    const since = new Date(Date.now() - 366 * 864e5).toISOString();
+    const h = await traktAll(`/sync/history/episodes?start_at=${encodeURIComponent(since)}`);
+    HS = { at: nowIso(), eps: h.map(x => [x.watched_at.slice(0, 10), x.show && x.show.ids ? x.show.ids.trakt : 0]) };
+    try { localStorage.setItem('mt-hist', JSON.stringify(HS)); } catch { }
+    if (ui.tab === 'home') render();
+  } catch (e) { console.warn('history stats', e); }
+  hsBusy = false;
+}
+function statsHtml() {
+  const W = [[7, 'Last 7 days'], [30, 'Last 30 days'], [365, 'Last 12 months']];
+  const since = n => isoDay(new Date(Date.now() - n * 864e5));
+  const mv = db.movies.filter(m => m.status === 'watched' && m.watchedDate), sp = db.comedians.flatMap(c => c.specials).filter(x => x.status === 'done' && x.watchedDate);
+  const rows = [
+    ['📺 TV episodes', n => HS ? HS.eps.filter(e => e[0] > since(n)).length : '…'],
+    ['📺 Different shows', n => HS ? new Set(HS.eps.filter(e => e[0] > since(n)).map(e => e[1])).size : '…'],
+    ['🎬 Movies', n => mv.filter(m => m.watchedDate > since(n)).length],
+    ['🎤 Comedy specials', n => sp.filter(x => x.watchedDate > since(n)).length],
+  ];
+  if (!HS) loadHistStats(); else setTimeout(loadHistStats, 0);
+  return `<div class="card hs-stats"><h3>Your watching <span class="sub">${traktOn() ? 'TV from your Trakt history; movies and specials from their watch dates' : 'connect Trakt (Updates tab) for TV counts'}</span></h3>
+    <div class="stgrid">${W.map(([n, l]) => `<div class="stcol"><div class="stl">${l}</div>${rows.map(([lab, fn]) => `<div class="str"><span>${lab}</span><b>${fn(n)}</b></div>`).join('')}</div>`).join('')}</div></div>`;
+}
+function homeUpNextHtml() {
+  if (!traktOn()) return '';
+  const l = traktUpNext().sort((a, b) => cmpStr(b[1].lastAt, a[1].lastAt));
+  return `<div class="card"><h3><span class="h-link" data-act="goUpNext" title="Open Up next on the TV tab">▶ Not caught up</span> <span class="sub">${l.length} show${l.length === 1 ? '' : 's'} with episodes left · most recently watched first</span></h3>
+    ${!l.length ? '<div class="empty">You are caught up on every show. 🎉</div>' : `<table class="tvt hun"><tbody>${l.map(([s, t]) => `<tr>
+      <td><span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span><div class="muted small">${t.left} left on Trakt</div></td>
+      <td class="ep small" title="Latest aired episode in your tracker">${epCell(s)}</td>
+      <td class="plus">${!s.archived && s.status === 'airing' ? plusBtn(s) : ''}</td>
+      <td style="text-align:right">${t.next ? `<button class="btn sm primary" data-act="tkWatched" data-id="${s.id}" title="Mark ${esc(epCode(t.next.s, t.next.e))}${t.next.title ? ' “' + esc(t.next.title) + '”' : ''} watched on Trakt">✓ ${esc(epCode(t.next.s, t.next.e))}</button>` : ''}</td></tr>`).join('')}</tbody></table>`}</div>`;
+}
+function homeWeekHtml() {
+  const d = db.sync.trakt; if (!traktOn() || !d || !d.cal) return '';
+  const end = isoDay(new Date(Date.now() + 7 * 864e5)), mine = new Set(Object.values(d.links || {}).filter(Boolean).map(String));
+  const items = d.cal.items.filter(i => { const k = isoDay(new Date(i.at)); return k >= today() && k < end && mine.has(String(i.tid)); }).sort((a, b) => cmpStr(a.at, b.at));
+  const tag = t => ({ series_premiere: 'Series premiere', season_premiere: 'Premiere', mid_season_finale: 'Mid-season finale', season_finale: 'Season finale', series_finale: 'Series finale', mid_season_premiere: 'Returns' })[t] || '';
+  const day = k => { const n = daysUntil(k); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : parseDay(k).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); };
+  return `<div class="card"><h3><span class="h-link" data-act="goComing" title="Open Coming Soon">📅 Next 7 days</span> <span class="sub">${items.length} episode${items.length === 1 ? '' : 's'} of shows in your tracker</span><span class="spacer"></span><span class="h-go" data-act="goComing" title="All coming soon">→</span></h3>
+    ${!items.length ? '<div class="empty">No episodes of your shows in the next week.</div>' : `<div class="soon">${items.map(i => `<div class="soon-item"><span class="when">${esc(day(isoDay(new Date(i.at))))}</span><img class="wkimg" src="${esc(tkImg(i.img))}" alt="" loading="lazy">${tag(i.type) ? `<span class="kind ${i.type === 'mid_season_finale' ? 'k-midfinale' : 'k-finale'}">${tag(i.type)}</span>` : ''}<span class="grow"><b>${esc(i.show)}</b> <span class="muted small">${esc(epCode(i.s, i.e))}${i.title ? ' · ' + esc(i.title) : ''}</span></span></div>`).join('')}</div>`}
+    <div style="margin-top:8px"><button class="btn sm" data-act="goComing">All coming soon →</button></div></div>`;
+}
 function renderHome() {
-  const cd = comingData('all');
-  const prog = inProgressSpecials();
+  const cd = comingData('all'), prog = inProgressSpecials();
   const recent = db.movies.filter(m => m.status === 'watched').sort((a, b) => (b.order || 0) - (a.order || 0)).slice(0, 6);
-  const wl = db.movies.filter(m => m.status === 'watchlist');
-  const active = db.shows.filter(s => !s.archived);
-  const cnt = st => active.filter(s => s.status === st).length;
-  const s = saveState();
-  return `<div class="home">
-    ${attentionHtml()}
-    ${db.sync.updates.length ? `<div class="card attn"><h3>Online updates to review <span class="sub">${db.sync.updates.length}</span></h3><div class="small muted">New dates and episode counts found on TVmaze${tmdbKey() ? ' and TMDB' : ''}.</div><div style="margin-top:8px"><button class="btn sm primary" data-act="goUpdates">Review updates →</button></div></div>` : ''}
-    <div class="card"><h3>Coming soon <span class="sub">${cd.future.length} dated${cd.out.length ? ' · ' + cd.out.length + ' out now' : ''}${cd.tba.length ? ' · ' + cd.tba.length + ' TBA' : ''}</span></h3>
-      ${cd.future.length ? `<div class="soon">${cd.future.slice(0, 8).map(i => csRow(i)).join('')}</div>` : '<div class="empty">Nothing with a date yet.</div>'}
-      <div style="margin-top:8px"><button class="btn sm" data-act="goComing">All coming soon →</button></div></div>
-    ${foldCard('homeProg', 'Specials in progress', String(prog.length), progHtml(prog), 'goComedy')}
-    ${foldCard('homeTv', 'TV at a glance', `${active.length} active shows`, `
-      <div class="chips">${Object.keys(STATUSES).map(k => `<button class="chip" data-act="tvFilter" data-v="${k}">${STATUSES[k]}<span class="n">${cnt(k)}</span></button>`).join('')}
-      <button class="chip" data-act="tvFilter" data-v="archived">Archived<span class="n">${db.shows.length - active.length}</span></button></div>
-      <div style="margin-top:12px">${networkBarsHtml(5)}</div>`, 'goTV')}
-    <div class="card"><h3><span class="h-link" data-act="goMovies" title="Open the Movies tab">Recently watched movies</span> <span class="sub">${wl.length} on watchlist</span><span class="spacer"></span><span class="h-go" data-act="goMovies" title="Open the Movies tab">→</span></h3>
-      ${recent.length ? `<table><tbody>${recent.map(m => `<tr><td class="pcol">${m.info && m.info.poster ? `<img class="mthumb" src="${TMDB_IMG}w92${esc(m.info.poster)}" alt="" loading="lazy" data-act="editMovie" data-id="${m.id}">` : ''}</td><td><span class="name" data-act="editMovie" data-id="${m.id}" style="cursor:pointer">${esc(m.title)}</span> <span class="muted small">#${m.order ?? ''}</span></td><td>${gradeHtml(m)}</td><td class="muted small">${fmtDate(m.watchedDate)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No movies yet</div>'}
-      <div style="margin-top:8px"><button class="btn sm" data-act="addMovie">+ Add movie</button></div></div>
-    <div class="card"><h3>Sync &amp; backup</h3><div class="kv"><div>Status</div><div>${esc(s.long)}</div><div>Last synced</div><div>${ago(C.lastSave)}</div><div>Copy on this device</div><div>${ago(S.lastLocalSave)}</div></div>
-      <button class="btn sm" data-act="goData">Manage →</button> <button class="btn sm" data-act="exportJson">Export now</button></div>
+  const wl = db.movies.filter(m => m.status === 'watchlist'), active = db.shows.filter(s => !s.archived), cnt = st => active.filter(s => s.status === st).length;
+  const recentHtml = recent.length ? `<table><tbody>${recent.map(m => `<tr><td class="pcol">${m.info && m.info.poster ? `<img class="mthumb" src="${TMDB_IMG}w92${esc(m.info.poster)}" alt="" loading="lazy" data-act="goMovies">` : ''}</td><td><span class="name" data-act="goMovies" style="cursor:pointer">${esc(m.title)}</span> <span class="muted small">#${m.order ?? ''}</span></td><td>${gradeHtml(m)}</td><td class="muted small">${fmtDate(m.watchedDate)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No movies yet</div>';
+  const progList = prog.length ? `<div class="soon">${prog.map(([c, x]) => `<div class="soon-item" data-act="goComedy" style="cursor:pointer"><span class="grow"><b>${esc(x.title)}</b> <span class="muted small">${esc(c.name)} · at ${fmtTime(x.progressSec)}</span></span><span class="muted">→</span></div>`).join('')}</div>` : '<div class="empty">Nothing in progress.</div>';
+  return `<div class="home2">
+    ${statsHtml()}
+    <div class="hcol">
+      ${attentionHtml()}
+      ${db.sync.updates.length ? `<div class="card attn"><h3>Online updates to review <span class="sub">${db.sync.updates.length}</span></h3><button class="btn sm primary" data-act="goUpdates">Review updates →</button></div>` : ''}
+      ${homeUpNextHtml()}
+    </div>
+    <div class="hcol">
+      ${homeWeekHtml()}
+      <div class="card"><h3><span class="h-link" data-act="goComing">Premieres &amp; finales</span> <span class="sub">${cd.future.length} dated${cd.tba.length ? ' · ' + cd.tba.length + ' TBA' : ''}</span></h3>
+        ${cd.future.length ? `<div class="soon">${cd.future.slice(0, 6).map(i => csRow(i)).join('')}</div>` : '<div class="empty">Nothing with a date yet.</div>'}</div>
+      ${foldCard('homeMovies', 'Recently watched movies', `${wl.length} on watchlist`, recentHtml, 'goMovies')}
+      ${foldCard('homeProg', 'Specials in progress', String(prog.length), progList, 'goComedy')}
+      ${foldCard('homeTv', 'TV at a glance', `${active.length} active shows`, `<div class="chips">${Object.keys(STATUSES).map(k => `<button class="chip" data-act="tvFilter" data-v="${k}">${STATUSES[k]}<span class="n">${cnt(k)}</span></button>`).join('')}<button class="chip" data-act="tvFilter" data-v="archived">Archived<span class="n">${db.shows.length - active.length}</span></button></div><div style="margin-top:12px">${networkBarsHtml(5)}</div>`, 'goTV')}
+    </div>
   </div>`;
 }
+Object.assign(actions, { goUpNext: () => { ui.tab = 'tv'; ui.tv.view = 'next'; saveUi(); render(); window.scrollTo(0, 0); } });
 
 /* ================= TV ================= */
 function upcomingShows() {
