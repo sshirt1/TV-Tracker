@@ -823,15 +823,29 @@ const syncShows = () => db.shows.filter(s => !s.archived && (s.tvmaze || traktSr
 const unmatchedShows = () => db.shows.filter(s => !s.archived && !s.tvmaze && !s.tvmazeSkip && !traktSrcId(s) && s.epMode !== 'date');
 const syncMovies = () => db.movies.filter(m => m.status === 'watchlist' && !(m.tmdb && m.tmdb.skip));
 
+/** TVmaze's announced episode count and finale date for one season (backup when Trakt hasn't marked a finale). */
+async function tvmFinale(s, num) {
+  try {
+    const d = await tvm(`/shows/${s.tvmaze.id}/seasons`), se = (d || []).find(x => x.number === num); if (!se || !se.episodeOrder) return null;
+    await sleep(350); const fin = (await tvm(`/seasons/${se.id}/episodes`)).find(e => e.type === 'regular' && e.number === se.episodeOrder);
+    return { count: se.episodeOrder, date: fin && fin.airdate || null };
+  } catch { return null; }
+}
 /** Where a show's dates come from: Trakt when the show is linked to it, else TVmaze (also the fallback if Trakt fails). */
 async function showSource(s) {
   const tid = traktSrcId(s);
-  if (tid) { try { return await traktShowSource(tid); } catch (e) { if (!s.tvmaze) throw e; } }
+  if (tid) {
+    try {
+      const src = await traktShowSource(tid);
+      if (s.tvmaze) { const tf = src.finale; src.finale = async se => (await tf(se)) || (await tvmFinale(s, se.number)); }
+      return src;
+    } catch (e) { if (!s.tvmaze) throw e; }
+  }
   const d = await tvm(`/shows/${s.tvmaze.id}?embed[]=seasons`);
   const seasons = ((d._embedded && d._embedded.seasons) || []).filter(x => x.number && x.number < 500)  // ignore year-numbered seasons (e.g. 2026)
     .map(x => ({ number: x.number, premiereDate: x.premiereDate, episodeOrder: x.episodeOrder, id: x.id }));
   return { name: 'TVmaze', seasons, ended: d.status === 'Ended',
-    finaleDate: async (se, count) => { await sleep(350); const fin = (await tvm(`/seasons/${se.id}/episodes`)).find(e => e.type === 'regular' && e.number === count); return fin && fin.airdate || null; } };
+    finale: async se => { const count = se.episodeOrder; if (!count) return null; await sleep(350); const fin = (await tvm(`/seasons/${se.id}/episodes`)).find(e => e.type === 'regular' && e.number === count); return { count, date: fin && fin.airdate || null }; } };
 }
 /** Compare one show with Trakt or TVmaze; returns suggested changes (never applies them). */
 async function proposalsForShow(s) {
@@ -846,11 +860,10 @@ async function proposalsForShow(s) {
   }
   const curS = seasons.find(x => x.number === cur), nextS = seasons.find(x => x.number === cur + 1);
   const maxS = seasons.reduce((m, x) => Math.max(m, x.number || 0), 0);
-  if (curS && s.status === 'airing' && curS.episodeOrder) {
-    const count = curS.episodeOrder;
-    if (count !== s.episodesInSeason) add('count', count, `Season ${cur} has ${count} episodes`);
-    const fd = await src.finaleDate(curS, count);
-    if (fd && fd !== s.finaleDate) add('finale', fd, `Season ${cur} finale (episode ${count}) ${fd < t ? 'aired' : 'airs'} ${fmtDate(fd)}`);
+  if (curS && s.status === 'airing') {
+    const fi = await src.finale(curS), count = fi && fi.count, fd = fi && fi.date;
+    if (count && count !== s.episodesInSeason) add('count', count, `Season ${cur} has ${count} episodes`);
+    if (count && fd && fd !== s.finaleDate) add('finale', fd, `Season ${cur} finale (episode ${count}) ${fd < t ? 'aired' : 'airs'} ${fmtDate(fd)}`);
   }
   if (nextS) {
     const pd = nextS.premiereDate;
@@ -2231,7 +2244,18 @@ async function trakt(path, { method = 'GET', body } = {}) {
   if (r.status === 401) { t = await traktRefresh(); r = await go(t); }
   if (r.status === 429) { await sleep(1000 * (+(r.headers.get('Retry-After')) || 2)); r = await go(t); }
   if (!r.ok) { const e = new Error('Trakt error ' + r.status); e.status = r.status; throw e; }
+  TS.pages = +(r.headers.get('X-Pagination-Page-Count') || 1);
   return r.status === 204 ? null : r.json();
+}
+/** Every page of a paged Trakt list (Trakt sends at most 250 items per page). */
+async function traktAll(path) {
+  const out = [];
+  for (let page = 1; page <= 40; page++) {
+    const r = await trakt(`${path}${path.includes('?') ? '&' : '?'}page=${page}&limit=250`);
+    out.push(...(r || []));
+    if (page >= (TS.pages || 1) || !(r || []).length) break;
+  }
+  return out;
 }
 function traktDisconnect() {
   if (!confirm('Disconnect Trakt?\n\nNothing in your tracker changes, and nothing is removed from Trakt. The Watched column, Up next and episode calendar just disappear until you connect again.')) return;
@@ -2253,7 +2277,7 @@ async function traktSync(manual) {
     const actKey = act && act.episodes ? String(act.episodes.watched_at) : '';
     const recent = d.at && Date.now() - new Date(d.at) < 6 * 3600e3;
     if (manual || !recent || !actKey || actKey !== d.act || !Object.keys(d.shows).length) {
-      const w = await trakt('/sync/watched/shows?extended=full');
+      const w = await traktAll('/sync/watched/shows?extended=full');
       const shows = {};
       for (const x of w || []) {
         const sh = x.show || {}, ids = sh.ids || {}; if (!ids.trakt) continue;
@@ -2326,7 +2350,7 @@ async function traktShowSource(tid) {
   const show = await trakt(`/shows/${tid}?extended=full`), ss = await trakt(`/shows/${tid}/seasons?extended=full`);
   const seasons = (ss || []).filter(x => x.number > 0 && x.number < 500).map(x => ({ number: x.number, premiereDate: day(x.first_aired), episodeOrder: x.episode_count || null }));
   return { name: 'Trakt', seasons, ended: /ended|canceled/i.test(show.status || ''),
-    finaleDate: async (se, count) => { const eps = await trakt(`/shows/${tid}/seasons/${se.number}?extended=full`); const f = (eps || []).find(e => e.number === count); return f ? day(f.first_aired) : null; } };
+    finale: async se => { const eps = await trakt(`/shows/${tid}/seasons/${se.number}?extended=full`); const f = (eps || []).find(e => /^(season|series)_finale$/.test(e.episode_type || '')); return f ? { count: f.number, date: day(f.first_aired) } : null; } };
 }
 /** For a show you've finished on Trakt: its final episode code, if your tracker shows something else. */
 function tkFinal(s, t) {
@@ -2495,7 +2519,7 @@ const tkMv = () => { const d = tkData(), m = d.mv ||= {}; m.snap ||= {}; m.tr ||
 const tkRealDay = iso => { if (!iso) return null; const d = new Date(iso); return isNaN(d) || d.getFullYear() < 1975 ? null : isoDay(d); };   // "unknown date" plays carry no real date
 const tkAt = day => new Date(day + 'T20:00:00').toISOString();
 async function tkMvFetch(mv) {
-  const w = await trakt('/sync/watched/movies'), l = await trakt('/sync/watchlist/movies'), tr = {};
+  const w = await traktAll('/sync/watched/movies'), l = await traktAll('/sync/watchlist/movies'), tr = {};
   const put = x => { const mo = x.movie || {}, ids = mo.ids || {}; if (!ids.trakt) return null; return tr[ids.trakt] ||= { t: mo.title || '', y: mo.year || null, tmdb: ids.tmdb || null, w: false, d: null, l: false }; };
   (w || []).forEach(x => { const r = put(x); if (r) { r.w = true; r.d = tkRealDay(x.last_watched_at); } });   // most recent watch = rewatches use the latest date
   (l || []).forEach(x => { const r = put(x); if (r) r.l = true; });
@@ -2536,10 +2560,10 @@ function tkMvPlan(mv) {
       if (m.status !== 'watched') { if (!(lChanged && !tChanged)) P.fromTrakt.push({ m, kind: 'watched', date: td }); }
       else if (td && date !== td) {
         if (tChanged) P.fromTrakt.push({ m, kind: 'date', date: td, old: date });
-        else if (lChanged && date) P.toTrakt.push({ m, tid, date });
-      } else if (!td && date && (!sn || lChanged)) P.toTrakt.push({ m, tid, date });   // Trakt only has an undated watch: give it your date
+        else if (lChanged && date && !(sn && sn.sent === date)) P.toTrakt.push({ m, tid, date });
+      } else if (!td && date && (!sn || lChanged) && !(sn && sn.sent === date)) P.toTrakt.push({ m, tid, date });   // Trakt only has an undated watch: give it your date
     } else if (m.status === 'watched') {
-      if ((!sn || !sn.tws || lChanged) && !(sn && sn.nf && !lChanged) && tkMvIds(m, tid)) P.toTrakt.push({ m, tid, date });
+      if ((!sn || !sn.tws || lChanged) && !(sn && sn.nf && !lChanged) && !(sn && sn.sent === (date || 'unknown')) && tkMvIds(m, tid)) P.toTrakt.push({ m, tid, date });
     }
     if (m.status === 'watchlist' && !tw && !tl) {
       if (sn && sn.tw && !lChanged) P.wlGone.push({ m });
@@ -2602,11 +2626,12 @@ async function tkMvApply(mv, P) {
   if (P.wlRemove.length) { await tkPostChunks('/sync/watchlist/remove', 'movies', P.wlRemove.map(r => ({ ids: { trakt: +r.tid } }))); P.wlRemove.forEach(r => log.push(`→ Trakt watchlist: removed ${r.t || 'a movie'}`)); }
   if (hist.length || wl.length || P.wlRemove.length) await tkMvFetch(mv);
   // remember what both sides look like now
+  const sent = {}; P.toTrakt.forEach(it => { sent[it.m.id] = it.date || 'unknown'; });
   const find = tkMvFinder(mv), snap = {}, nfT = new Set(nfIds.map(i => i && i.tmdb).filter(Boolean)), nfK = new Set(nfIds.map(i => i && i.trakt).filter(Boolean));
   for (const m of db.movies) {
     if (keep.has(m.id) && mv.snap[m.id]) { snap[m.id] = mv.snap[m.id]; continue; }
     const tid = find(m), x = tid ? mv.tr[tid] : null;
-    snap[m.id] = { tid: tid ? +tid : null, t: m.title, st: m.status, date: m.watchedDate || null, tws: !!(x && x.w), tdate: x ? x.d : null, tw: !!(x && x.l), nf: !x && ((m.tmdb && nfT.has(m.tmdb.id)) || (tid && nfK.has(+tid))) || undefined };
+    snap[m.id] = { tid: tid ? +tid : null, t: m.title, st: m.status, date: m.watchedDate || null, tws: !!(x && x.w), tdate: x ? x.d : null, tw: !!(x && x.l), nf: !x && ((m.tmdb && nfT.has(m.tmdb.id)) || (tid && nfK.has(+tid))) || undefined, sent: sent[m.id] || (mv.snap[m.id] && mv.snap[m.id].sent) || undefined };
   }
   mv.snap = snap;
   P.spMatched.forEach(it => { mv.spSnap[it.s.id] = it.x.d || '?'; });
