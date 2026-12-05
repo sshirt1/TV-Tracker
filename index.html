@@ -263,6 +263,12 @@ dialog h2{margin:0 0 14px;font-size:17px}
 .list-plain{list-style:none;margin:0;padding:0;max-height:260px;overflow:auto}
 .list-plain li{display:flex;justify-content:space-between;gap:10px;padding:5px 2px;border-bottom:1px solid var(--line);font-size:13px;align-items:center}
 .hide{display:none!important}
+.k-book{color:var(--accent);background:var(--panel2)}
+.bk-acts{display:flex;gap:4px;flex-wrap:wrap;margin-top:2px}
+.bk-year{margin:14px 0 6px;font-size:14px}
+.bk-dlg{display:flex;gap:16px;align-items:flex-start}.bk-dlg img{width:120px;border-radius:8px;flex:none}
+.bk-desc{max-height:200px;overflow:auto;white-space:pre-line}
+@media(max-width:560px){.bk-dlg{flex-direction:column}.bk-dlg img{width:100px}}
 .csgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:14px 12px;padding:2px 0 8px}
 .cst{display:flex;flex-direction:column;gap:3px;font-size:12px;line-height:1.25;min-width:0}
 .cst .pimg{position:relative;aspect-ratio:2/3;border-radius:8px;overflow:hidden;background:var(--panel2);display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform .12s,box-shadow .12s}
@@ -345,6 +351,7 @@ dialog h2{margin:0 0 14px;font-size:17px}
       <button data-tab="tv">TV</button>
       <button data-tab="movies">Movies</button>
       <button data-tab="comedy">Comedy</button>
+      <button data-tab="books">Books</button>
       <button data-tab="updates">Updates<span id="updBadge" class="navbadge hide"></span></button>
       <button data-tab="data">Account &amp; Backup</button>
     </nav>
@@ -607,7 +614,7 @@ function bannersHtml() {
 function render() {
   const a = document.activeElement, fid = a && a.id && a.id !== 'gq' ? a.id : null, sel = fid && 'selectionStart' in a ? [a.selectionStart, a.selectionEnd] : null;
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
-  const view = { home: renderHome, coming: renderComing, updates: renderUpdates, tv: renderTV, movies: renderMovies, comedy: renderComedy, data: renderData }[ui.tab] || renderHome;
+  const view = { home: renderHome, coming: renderComing, updates: renderUpdates, tv: renderTV, movies: renderMovies, comedy: renderComedy, books: renderBooks, data: renderData }[ui.tab] || renderHome;
   $('#main').innerHTML = bannersHtml() + view();
   if (ui.tab === 'data') fillBackupList();
   paintBadge();
@@ -1793,6 +1800,7 @@ function renderData() {
       <div class="toolbar"><button class="btn primary" data-act="cloudSync">Sync now</button><button class="btn" data-act="signOut">Sign out</button></div>
       <p class="muted small" style="margin:0">Every change saves to this device instantly and to the cloud a second later. Other devices signed in to this account update automatically. If you're offline, changes wait on this device and upload when you reconnect.</p>
     </div>
+    ${hcAccountCard()}
     <div class="card"><h3>Cloud backups <span class="sub">daily, last 30</span></h3><p class="muted small" style="margin-top:0">A copy is kept each day you use the app, plus one before every import or restore.</p><div id="cloudBackups" class="muted small">Loading…</div></div>
     <div class="card ${isOpen('bkFolder') ? '' : 'shut'}"><h3><button class="fold-btn" data-act="fold" data-v="bkFolder">${isOpen('bkFolder') ? '▾' : '▸'}</button><span class="h-link" data-act="fold" data-v="bkFolder">Extra copy in a folder</span> <span class="sub">optional · not needed: your data is saved to your account</span></h3>
       <div class="kv"><div>Save folder</div><div>${S.dir ? esc(S.dir.name) + (S.dirPerm === 'granted' ? '' : ' (needs reconnect)') : '<span class="muted">not set</span>'}</div>
@@ -2275,7 +2283,7 @@ document.addEventListener('change', e => {
 let inputTimer;
 document.addEventListener('input', e => {
   const el = e.target.closest('[data-input]'); if (!el) return;
-  const key = { tvQ: ['tv', 'q'], mvQ: ['mv', 'q'], cmQ: ['cm', 'q'] }[el.dataset.input];
+  const key = { tvQ: ['tv', 'q'], mvQ: ['mv', 'q'], cmQ: ['cm', 'q'], bkQ: ['bk', 'q'] }[el.dataset.input];
   ui[key[0]][key[1]] = el.value; clearTimeout(inputTimer); inputTimer = setTimeout(() => { saveUi(); render(); }, 120);
 });
 $('#importFile').addEventListener('change', async e => {
@@ -2942,12 +2950,261 @@ function showLink(s) {
   return { url: `https://trakt.tv/search/shows?query=${encodeURIComponent(s.name)}`, label: 'Search Trakt for this show', icon: '↗' };
 }
 Object.assign(actions, { tkMvLogClear: () => { mutate(() => { tkMv().log = []; }, 'Cleared the movie change list'); } });
+/* ================= Books: Hardcover (your library lives on hardcover.app; this tab reads it and adds to it) ================= */
+const HC_ID = '8cc7dcb2-aa5f-471f-aa69-a5ca29461f0d', HC_AUTH = 'https://hardcover.app/oauth2/authorize', HC_TOKEN = 'https://api.hardcover.app/oauth2/token', HC_GQL = 'https://api.hardcover.app/v1/graphql', HC_ISS = 'https://api.hardcover.app';
+const HC_SCOPE = 'openid read:me:content read:library read:catalog write:library offline_access';
+const HC_ST = { 1: 'Want to read', 2: 'Reading', 3: 'Read', 4: 'Paused', 5: 'Did not finish' };
+ui.bk = { view: 'reading', q: '', ...(ui.bk || {}) };
+function hcTok() { try { return JSON.parse(localStorage.getItem('mt-hc') || 'null'); } catch { return null; } }
+function hcSetTok(t) {
+  try { if (t) localStorage.setItem('mt-hc', JSON.stringify(t)); else localStorage.removeItem('mt-hc'); } catch { }
+  if (typeof saveSettings === 'function') saveSettings({ hardcover: t || null });
+}
+const hcOn = () => !!hcTok();
+/* grab Hardcover's sign-in reply (only if it answers a sign-in we started) */
+const HC_CB = (() => {
+  try {
+    const u = new URL(location.href), st = u.searchParams.get('state');
+    if (!st || st !== sessionStorage.getItem('mt-hc-state')) return null;
+    const r = { code: u.searchParams.get('code'), iss: u.searchParams.get('iss'), err: u.searchParams.get('error_description') || u.searchParams.get('error') };
+    history.replaceState(null, '', location.pathname); return r;
+  } catch { return null; }
+})();
+async function hcConnect() {
+  if (!traktCanConnect()) return alert('Connect Hardcover from the web app, not this file.');
+  const v = b64url(crypto.getRandomValues(new Uint8Array(48))), st = b64url(crypto.getRandomValues(new Uint8Array(16)));
+  const ch = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v))));
+  sessionStorage.setItem('mt-hc-v', v); sessionStorage.setItem('mt-hc-state', st);
+  location.href = HC_AUTH + '?' + new URLSearchParams({ response_type: 'code', client_id: HC_ID, redirect_uri: traktRedirect(), state: st, code_challenge: ch, code_challenge_method: 'S256', scope: HC_SCOPE });
+}
+async function hcTokenReq(body) {
+  const r = await fetch(HC_TOKEN, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: HC_ID, ...body }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error_description || j.error || 'HTTP ' + r.status); e.code = j.error; throw e; }
+  return { access: j.access_token, refresh: j.refresh_token, exp: Math.floor(Date.now() / 1000) + (j.expires_in || 3600) };
+}
+async function hcFinish(cb) {
+  const v = sessionStorage.getItem('mt-hc-v'); sessionStorage.removeItem('mt-hc-v'); sessionStorage.removeItem('mt-hc-state');
+  if (cb.err || !cb.code) return alert('Hardcover did not connect: ' + (cb.err || 'no reply'));
+  if (cb.iss && cb.iss !== HC_ISS) return alert('Hardcover sign-in failed: the reply came from the wrong place. Try again.');
+  try {
+    const t = await hcTokenReq({ grant_type: 'authorization_code', code: cb.code, redirect_uri: traktRedirect(), code_verifier: v }); hcSetTok(t);
+    toast('Hardcover connected'); ui.tab = 'books'; saveUi(); render(); await hcLoad(true); hcRecs(true);
+  } catch (e) { alert('Could not connect Hardcover: ' + e.message); }
+}
+let hcRefreshing = null;
+function hcRefresh() {
+  return hcRefreshing ||= (async () => {
+    const t = hcTok(); if (!t || !t.refresh) throw new Error('Hardcover is not connected');
+    try { const n = await hcTokenReq({ grant_type: 'refresh_token', refresh_token: t.refresh }); n.refresh ||= t.refresh; n.user = t.user; hcSetTok(n); return n; }
+    catch (e) {
+      if (typeof cloudReloadSettings === 'function') { await cloudReloadSettings(); const c = hcTok(); if (c && c.refresh !== t.refresh && c.exp * 1000 > Date.now() + 60e3) return c; }   // another device refreshed it first
+      if (/invalid_grant/.test(e.code || e.message)) { hcSetTok(null); HCS.err = 'Hardcover sign-in expired. Connect again.'; }
+      throw e;
+    } finally { hcRefreshing = null; }
+  })();
+}
+async function hc(query, variables = {}, retry = true) {
+  let t = hcTok(); if (!t) throw new Error('Hardcover is not connected');
+  if (t.exp && t.exp * 1000 < Date.now() + 60e3) t = await hcRefresh();
+  const r = await fetch(HC_GQL, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t.access }, body: JSON.stringify({ query, variables }) });
+  if (r.status === 401 && retry) { await hcRefresh(); return hc(query, variables, false); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error_description || j.message || j.error || 'HTTP ' + r.status);
+  if (j.errors && j.errors.length) throw new Error(j.errors.map(e => e.message || e).join('; '));
+  return j.data;
+}
+const HC_BOOK = `id title slug release_year release_date pages rating users_count description cached_tags image { url } contributions(limit: 3) { author { id name } }`;
+const hcGenres = tags => ((tags && tags.Genre) || []).map(x => typeof x === 'string' ? x : x.tag).filter(Boolean).slice(0, 6);
+const hcBook = b => ({ bid: b.id, title: b.title || 'Untitled', slug: b.slug || '', year: b.release_year || (b.release_date ? +String(b.release_date).slice(0, 4) : null), date: b.release_date || '', pages: b.pages || null, avg: b.rating ? Math.round(b.rating * 10) / 10 : null, readers: b.users_count || 0, desc: String(b.description || '').slice(0, 700), img: (b.image && b.image.url) || '', authors: (b.contributions || []).map(c => c.author && c.author.name).filter(Boolean), aids: (b.contributions || []).map(c => c.author && c.author.id).filter(Boolean), genres: hcGenres(b.cached_tags) });
+const hcRow = r => { const rd = (r.user_book_reads || [])[0] || {}; return { ...hcBook(r.book || {}), ub: r.id, st: r.status_id, rating: r.rating || null, added: String(r.date_added || '').slice(0, 10), fin: String(rd.finished_at || '').slice(0, 10), started: String(rd.started_at || '').slice(0, 10) }; };
+let HCL = (() => { try { return JSON.parse(localStorage.getItem('mt-hc-lib') || 'null'); } catch { return null; } })();
+let HCR = (() => { try { return JSON.parse(localStorage.getItem('mt-hc-recs') || 'null'); } catch { return null; } })();
+const HCS = { busy: false, err: '', recBusy: false, res: null, searching: false, sq: '' };
+const hcSaveLib = () => { try { localStorage.setItem('mt-hc-lib', JSON.stringify(HCL)); } catch { } };
+const hcLib = () => (HCL && HCL.books) || [];
+const hcHave = bid => hcLib().find(b => b.bid === bid);
+async function hcLoad(force) {
+  if (HCS.busy || !hcOn()) return;
+  if (!force && HCL && Date.now() - new Date(HCL.at) < 30 * 60e3) return;
+  HCS.busy = true; HCS.err = ''; if (ui.tab === 'books') render();
+  try {
+    const m = (await hc('query { me { id username } }')).me, me = Array.isArray(m) ? m[0] : m;
+    const rows = [];
+    for (let off = 0; ; off += 500) {
+      const d = await hc(`query($u: Int!, $o: Int!) { user_books(where: {user_id: {_eq: $u}}, order_by: {id: asc}, limit: 500, offset: $o) { id status_id rating date_added user_book_reads(order_by: {id: desc}, limit: 1) { started_at finished_at } book { ${HC_BOOK} } } }`, { u: me.id, o: off });
+      rows.push(...d.user_books); if (d.user_books.length < 500) break;
+    }
+    HCL = { at: nowIso(), me: { id: me.id, username: me.username }, books: rows.map(hcRow) }; hcSaveLib();
+    const t = hcTok(); if (t && t.user !== me.username) { t.user = me.username; hcSetTok(t); }
+  } catch (e) { HCS.err = e.message; console.warn('hardcover', e); }
+  HCS.busy = false; if (ui.tab === 'books' || ui.tab === 'data') render();
+}
+/* what you like: authors and genres, weighted by your stars (unrated reads count a little) */
+function hcTaste() {
+  const au = {}, ge = {};
+  hcLib().forEach(b => {
+    const w = b.rating ? Math.max(0, b.rating - 2.5) : b.st === 3 ? 0.6 : b.st === 2 ? 0.8 : b.st === 1 ? 0.3 : 0;
+    if (!w) return;
+    (b.aids || []).forEach((id, i) => { const k = id; (au[k] ||= { id, name: b.authors[i], w: 0, n: 0 }).w += w; au[k].n++; });
+    b.genres.forEach(g => { ge[g] = (ge[g] || 0) + w; });
+  });
+  return { authors: Object.values(au).sort((a, b) => b.w - a.w), genres: Object.entries(ge).sort((a, b) => b[1] - a[1]) };
+}
+async function hcRecs(force) {
+  if (HCS.recBusy || !hcOn() || !HCL) return;
+  if (!force && HCR && Date.now() - new Date(HCR.at) < 24 * 3600e3) return;
+  HCS.recBusy = true; if (ui.tab === 'books') render();
+  const T = hcTaste(), aids = T.authors.slice(0, 20).map(a => a.id), gs = T.genres.slice(0, 6).map(g => g[0]);
+  const aw = Object.fromEntries(T.authors.map(a => [a.id, a.w])), gw = Object.fromEntries(T.genres);
+  const since = isoDay(new Date(Date.now() - 2 * 365 * 864e5)), out = {}, notes = [];
+  const add = (list, why) => list.map(hcBook).forEach(b => {
+    if (hcHave(b.bid) || /\b(box(ed)? set|collection|omnibus|books? \d+\s*[-–]\s*\d+)\b/i.test(b.title)) return;
+    const a = (b.aids || []).reduce((s, id) => s + (aw[id] || 0), 0), g = b.genres.reduce((s, x) => s + (gw[x] || 0), 0);
+    const fresh = b.date && b.date >= since ? 3 : 0;
+    const score = a * 2 + g * 0.6 + Math.log10(1 + b.readers) + fresh + (b.avg ? (b.avg - 3.5) * 2 : 0);
+    const prev = out[b.bid]; if (!prev || prev.score < score) out[b.bid] = { ...b, score, why: prev && prev.why !== why ? prev.why + ' · ' + why : why, isNew: !!fresh };
+  });
+  try {
+    if (aids.length) {
+      const d = await hc(`query($a: [Int!]) { fresh: books(where: {contributions: {author_id: {_in: $a}}, release_date: {_gte: "${since}"}}, order_by: {release_date: desc}, limit: 40) { ${HC_BOOK} } best: books(where: {contributions: {author_id: {_in: $a}}, users_count: {_gte: 100}}, order_by: {users_count: desc}, limit: 60) { ${HC_BOOK} } }`, { a: aids });
+      add(d.fresh, 'New from an author you like'); add(d.best, 'More from an author you like');
+    }
+  } catch (e) { notes.push('authors: ' + e.message); console.warn('hc recs authors', e); }
+  try {
+    if (gs.length) {
+      const d = await hc(`query($g: [String!]) { books(where: {taggings: {tag: {tag: {_in: $g}}}, users_count: {_gte: 500}, release_year: {_gte: ${new Date().getFullYear() - 10}}}, order_by: {users_count: desc}, limit: 80) { ${HC_BOOK} } }`, { g: gs });
+      add(d.books, 'Popular in genres you read');
+    }
+  } catch (e) { notes.push('genres: ' + e.message); console.warn('hc recs genres', e); }
+  HCR = { at: nowIso(), items: Object.values(out).sort((a, b) => b.score - a.score).slice(0, 60), err: notes.join('; ') };
+  try { localStorage.setItem('mt-hc-recs', JSON.stringify(HCR)); } catch { }
+  HCS.recBusy = false; if (ui.tab === 'books') render();
+}
+async function hcSearch(q) {
+  q = String(q || '').trim(); if (!q) return;
+  HCS.sq = q; HCS.searching = true; HCS.res = null; render();
+  try {
+    const d = await hc(`query($q: String!) { search(query: $q, query_type: "Book", per_page: 20, page: 1) { results } }`, { q });
+    let r = d.search && d.search.results; if (typeof r === 'string') r = JSON.parse(r);
+    HCS.res = ((r && r.hits) || []).map(h => h.document || {}).map(x => ({ bid: +x.id, title: x.title || 'Untitled', slug: x.slug || '', year: x.release_year || null, date: x.release_date || '', pages: x.pages || null, avg: x.rating ? Math.round(x.rating * 10) / 10 : null, readers: x.users_count || 0, desc: String(x.description || '').slice(0, 700), img: (x.image && x.image.url) || '', authors: x.author_names || [], aids: [], genres: (x.genres || []).slice(0, 6) }));
+  } catch (e) { HCS.res = []; HCS.err = 'Search: ' + e.message; }
+  HCS.searching = false; render();
+}
+const bkFind = bid => hcHave(bid) || (HCR && HCR.items.find(b => b.bid === bid)) || (HCS.res || []).find(b => b.bid === bid);
+async function hcSetStatus(bid, st) {
+  const b = bkFind(bid); if (!b) return; const have = hcHave(bid);
+  try {
+    if (have) {
+      const d = await hc(`mutation($id: Int!, $s: Int!) { update_user_book(id: $id, object: {status_id: $s}) { error } }`, { id: have.ub, s: st });
+      if (d.update_user_book && d.update_user_book.error) throw new Error(d.update_user_book.error);
+      have.st = st; if (st === 3 && !have.fin) have.fin = today(); if (st === 2 && !have.started) have.started = today();
+    } else {
+      const d = await hc(`mutation($b: Int!, $s: Int!) { insert_user_book(object: {book_id: $b, status_id: $s}) { id error } }`, { b: bid, s: st });
+      const x = d.insert_user_book || {}; if (x.error) throw new Error(x.error);
+      HCL.books.push({ ...b, ub: x.id, st, rating: null, added: today(), fin: st === 3 ? today() : '', started: st === 2 ? today() : '' });
+    }
+    hcSaveLib(); if (HCR) HCR.items = HCR.items.filter(x => !hcHave(x.bid));
+    toast(`“${b.title}” → ${HC_ST[st]} (saved on Hardcover)`); render();
+  } catch (e) { alert('Hardcover: ' + e.message); }
+}
+async function hcRemove(bid) {
+  const have = hcHave(bid); if (!have || !confirm(`Remove “${have.title}” from your Hardcover library?`)) return;
+  try { await hc(`mutation($id: Int!) { delete_user_book(id: $id) { id } }`, { id: have.ub }); HCL.books = HCL.books.filter(b => b.bid !== bid); hcSaveLib(); toast(`Removed “${have.title}” from Hardcover`); render(); }
+  catch (e) { alert('Hardcover: ' + e.message); }
+}
+const bkStars = r => r ? '★'.repeat(Math.floor(r)) + (r % 1 >= 0.5 ? '½' : '') : '';
+function bkBtns(b, st) {
+  const B = (s, l) => `<button class="btn sm" data-act="bkSet" data-id="${b.bid}" data-v="${s}">${l}</button>`;
+  if (!st) return B(1, '+ Want to read') + B(2, 'Reading');
+  if (st === 1) return B(2, 'Start');
+  if (st === 2 || st === 4) return B(3, '✓ Finished');
+  return '';
+}
+function bkTile(b) {
+  const st = (hcHave(b.bid) || {}).st || 0, lib = hcHave(b.bid);
+  const sub = [b.authors[0], b.year].filter(Boolean).join(' · ');
+  const when = lib && lib.rating ? bkStars(lib.rating) : b.isNew ? 'New' : '';
+  return posterTile({ img: b.img, title: b.title, when, kind: b.why || '', kindCls: 'k-book', sub, act: 'bkOpen', id: b.bid, extra: `<div class="bk-acts">${bkBtns(b, st)}</div>` });
+}
+function bkOpen(bid) {
+  const b = bkFind(bid); if (!b) return; const lib = hcHave(bid), st = lib ? lib.st : 0;
+  const B = (s, l) => st === s ? '' : `<button class="btn" type="button" data-dlg="bkSet" data-id="${b.bid}" data-v="${s}">${l}</button>`;
+  openDialog(`<div class="bk-dlg">${b.img ? `<img src="${esc(b.img)}" alt="">` : ''}<div>
+    <h2 style="margin-top:0">${esc(b.title)}</h2>
+    <p class="muted" style="margin:-6px 0 8px">${esc([b.authors.join(', '), b.year, b.pages ? b.pages + ' pages' : ''].filter(Boolean).join(' · '))}</p>
+    <p class="small">${lib ? `<b>${HC_ST[st]}</b>${lib.rating ? ' · your rating ' + bkStars(lib.rating) : ''}${lib.fin ? ' · finished ' + fmtDate(lib.fin) : ''}` : '<span class="muted">Not in your library</span>'}${b.avg ? ` · Hardcover avg ${b.avg}★` : ''}${b.readers ? ` · ${b.readers.toLocaleString()} readers` : ''}</p>
+    ${b.genres.length ? `<p class="small muted">${b.genres.map(esc).join(' · ')}</p>` : ''}
+    ${b.desc ? `<p class="small bk-desc">${esc(b.desc)}${b.desc.length >= 700 ? '…' : ''}</p>` : ''}
+  </div></div>
+  <div class="dlg-acts">${B(1, 'Want to read')}${B(2, 'Reading')}${B(3, 'Read')}${lib ? `<button class="btn ghost" type="button" data-dlg="bkRemove" data-id="${b.bid}">Remove</button>` : ''}<span class="spacer"></span>${b.slug ? `<a class="btn" href="https://hardcover.app/books/${encodeURIComponent(b.slug)}" target="_blank" rel="noopener">Open on Hardcover ↗</a>` : ''}<button class="btn primary" type="button" data-dlg="cancel">Close</button></div>`, () => false);
+}
+function renderBooks() {
+  const f = ui.bk;
+  if (!hcOn()) return `<div class="home"><div class="card"><h3>Books</h3>
+    <p>Your books live on <b>Hardcover</b>. Connect it once and this tab shows what you're reading, your want-to-read list, everything you've read with your ratings, and picks for you, and lets you add books straight to Hardcover.</p>
+    ${HCS.err ? `<p class="small" style="color:var(--danger)">${esc(HCS.err)}</p>` : ''}
+    <div class="toolbar"><button class="btn primary" data-act="hcConnect">Connect Hardcover</button></div></div></div>`;
+  if (!HCL) { hcLoad(true); return `<div class="home"><div class="card"><h3>Books</h3><p class="muted">Loading your Hardcover library…</p></div></div>`; }
+  const L = hcLib(), cnt = s => L.filter(b => s.includes(b.st)).length;
+  const chip = (v, l, n) => `<button class="chip ${f.view === v ? 'on' : ''}" data-act="bkView" data-v="${v}">${l}${n != null ? `<span class="n">${n}</span>` : ''}</button>`;
+  const q = f.q.trim().toLowerCase(), hit = b => !q || (b.title + ' ' + b.authors.join(' ')).toLowerCase().includes(q);
+  let body = '';
+  const grid = l => l.length ? `<div class="csgrid">${l.map(bkTile).join('')}</div>` : '<p class="muted">Nothing here yet.</p>';
+  if (f.view === 'recs') {
+    body = HCS.recBusy && !HCR ? '<p class="muted">Finding books for you…</p>'
+      : `<p class="small muted" style="margin-top:0">Picked from the authors and genres you rate highest${HCR ? ` · updated ${ago(new Date(HCR.at).getTime())}` : ''}. <button class="btn sm" data-act="bkRecs">${HCS.recBusy ? 'Updating…' : '↻ Refresh'}</button></p>${HCR && HCR.err ? `<p class="small muted">Some picks unavailable (${esc(HCR.err)})</p>` : ''}${grid(((HCR && HCR.items) || []).filter(b => !hcHave(b.bid)).filter(hit))}`;
+  } else if (f.view === 'add') {
+    body = `<div class="toolbar"><input id="bkSearchQ" type="search" placeholder="Search Hardcover for a title or author…" value="${esc(HCS.sq)}" style="flex:1;min-width:200px"><button class="btn primary" data-act="bkSearch">Search</button></div>
+      ${HCS.searching ? '<p class="muted">Searching…</p>' : HCS.res ? (HCS.res.length ? grid(HCS.res) : '<p class="muted">No books found.</p>') : '<p class="muted small">Find any book, then add it to Want to read or Reading. It is saved to your Hardcover account.</p>'}`;
+  } else if (f.view === 'read') {
+    const l = L.filter(b => b.st === 3 && hit(b)).sort((a, b) => cmpStr(b.fin || b.added, a.fin || a.added));
+    const by = {}; l.forEach(b => { const y = (b.fin || '').slice(0, 4) || 'No date'; (by[y] ||= []).push(b); });
+    body = Object.keys(by).sort((a, b) => cmpStr(b, a)).map(y => `<h4 class="bk-year">${y === 'No date' ? 'Date not recorded' : 'Read in ' + y} <span class="muted">${by[y].length}</span></h4>${grid(by[y])}`).join('') || '<p class="muted">Nothing here yet.</p>';
+  } else {
+    const st = { reading: [2, 4], want: [1], dnf: [5] }[f.view] || [2, 4];
+    body = grid(L.filter(b => st.includes(b.st) && hit(b)).sort((a, b) => cmpStr(b.started || b.added, a.started || a.added)));
+  }
+  const yr = String(new Date().getFullYear()), readYr = L.filter(b => b.st === 3 && (b.fin || '').startsWith(yr)).length;
+  return `<div class="home"><div class="card">
+    <div class="toolbar" style="margin-top:0"><div class="chips">${chip('reading', '📖 Reading', cnt([2, 4]))}${chip('want', 'Want to read', cnt([1]))}${chip('read', 'Read', cnt([3]))}${cnt([5]) ? chip('dnf', 'Did not finish', cnt([5])) : ''}${chip('recs', '✨ For you', HCR ? HCR.items.filter(b => !hcHave(b.bid)).length : null)}${chip('add', '＋ Add a book')}</div>
+    <span class="spacer"></span>${f.view !== 'add' ? `<input type="search" data-input="bkQ" id="bkQ" placeholder="Filter…" value="${esc(f.q)}" style="width:150px">` : ''}</div>
+    <p class="small muted" style="margin:0 0 10px">${readYr} read in ${yr} · from Hardcover${HCL.me && HCL.me.username ? ` (<a href="https://hardcover.app/@${encodeURIComponent(HCL.me.username)}" target="_blank" rel="noopener">@${esc(HCL.me.username)}</a>)` : ''}, updated ${ago(new Date(HCL.at).getTime())} <button class="btn sm ghost" data-act="bkRefresh">${HCS.busy ? 'Updating…' : '↻ Refresh'}</button>${HCS.err ? ` <span style="color:var(--danger)">${esc(HCS.err)}</span>` : ''}</p>
+    ${body}</div></div>`;
+}
+function hcAccountCard() {
+  const t = hcTok();
+  return `<div class="card"><h3>Hardcover <span class="sub">books</span></h3>${t
+    ? `<div class="kv"><div>Connected as</div><div>${esc(t.user || (HCL && HCL.me && HCL.me.username) || 'connected')}</div><div>Library</div><div>${hcLib().length} books, updated ${HCL ? ago(new Date(HCL.at).getTime()) : '—'}</div></div><div class="toolbar"><button class="btn" data-act="bkRefresh">Refresh now</button><button class="btn" data-act="hcDisconnect">Disconnect</button></div>`
+    : `<p class="small muted" style="margin-top:0">Connect your Hardcover account to see your books in the Books tab.</p><div class="toolbar"><button class="btn primary" data-act="hcConnect">Connect Hardcover</button></div>`}</div>`;
+}
+Object.assign(actions, {
+  hcConnect: () => hcConnect(),
+  hcDisconnect: () => { if (!confirm('Disconnect Hardcover? Your books stay on Hardcover; this app just stops showing them.')) return; hcSetTok(null); HCL = null; HCR = null; try { localStorage.removeItem('mt-hc-lib'); localStorage.removeItem('mt-hc-recs'); } catch { } render(); },
+  bkView: d => { ui.bk.view = d.v; saveUi(); render(); if (d.v === 'recs') hcRecs(false); if (d.v === 'add') setTimeout(() => { const i = $('#bkSearchQ'); if (i) i.focus(); }, 0); },
+  bkRefresh: () => hcLoad(true),
+  bkRecs: () => hcRecs(true),
+  bkSearch: () => { const i = $('#bkSearchQ'); if (i) hcSearch(i.value); },
+  bkSet: d => hcSetStatus(+d.id, +d.v),
+  bkOpen: d => bkOpen(+d.id),
+});
+Object.assign(dlgActions, {
+  bkSet: b => { closeDialog(); hcSetStatus(+b.dataset.id, +b.dataset.v); },
+  bkRemove: b => { closeDialog(); hcRemove(+b.dataset.id); },
+});
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target && e.target.id === 'bkSearchQ') { e.preventDefault(); hcSearch(e.target.value); } });
+function hcAfterStart() {
+  if (HC_CB) hcFinish(HC_CB);
+  else if (hcOn()) setTimeout(() => { hcLoad(false).then(() => hcRecs(false)); }, 8000);
+}
+
 // global search
 const gq = $('#gq'), gres = $('#gres');
 gq.addEventListener('input', () => {
   const q = gq.value.trim().toLowerCase(); if (!q) { gres.classList.remove('show'); return; }
   const r = [];
   db.shows.forEach(s => { if (s.name.toLowerCase().includes(q)) r.push(['TV' + (s.archived ? (s.archiveReason === 'dropped' ? ' (dropped)' : ' (completed)') : ''), s.name + (s.archived ? ' · last ' + (s.epMode === 'date' ? fmtDate(s.episode) : epDisplay(s.episode)) : ''), 'editShow', s.id]); });
+  if (HCL) HCL.books.forEach(b => { if ((b.title + ' ' + b.authors.join(' ')).toLowerCase().includes(q)) r.push(['Book · ' + (HC_ST[b.st] || ''), b.title + (b.authors[0] ? ' · ' + b.authors[0] : ''), 'bkOpen', b.bid]); });
   db.movies.forEach(m => { if (m.title.toLowerCase().includes(q)) r.push([m.status === 'watchlist' ? 'Watchlist' : 'Movie ' + (m.grade ? gradeLabel(m.grade) : ''), m.title, 'editMovie', m.id]); });
   db.comedians.forEach(c => { if (c.name.toLowerCase().includes(q)) r.push(['Comedian', c.name + ` (#${c.order})`, 'editComedian', c.id]); c.specials.forEach(s => { if (s.title.toLowerCase().includes(q)) r.push(['Special', s.title + ' · ' + c.name, 'editSpecial', s.id]); }); });
   gres.innerHTML = r.length ? r.slice(0, 30).map(([t, n, a, id]) => `<div data-gact="${a}" data-id="${id}"><small>${esc(t)}</small><span>${esc(n)}</span></div>`).join('') : '<div class="muted">No matches</div>';
@@ -3021,6 +3278,7 @@ function applySettings(st) {
   C.settings = st && typeof st === 'object' ? st : {};
   try { if (C.settings.tmdbKey) localStorage.setItem('mt-tmdb', C.settings.tmdbKey); else localStorage.removeItem('mt-tmdb'); } catch { }
   try { if (C.settings.trakt) localStorage.setItem('mt-trakt', JSON.stringify(C.settings.trakt)); else localStorage.removeItem('mt-trakt'); } catch { }
+  try { if (C.settings.hardcover) localStorage.setItem('mt-hc', JSON.stringify(C.settings.hardcover)); else localStorage.removeItem('mt-hc'); } catch { }
 }
 async function saveSettings(patch) {
   Object.assign(C.settings, patch);
@@ -3102,7 +3360,7 @@ async function signOut() {
   if (!confirm('Sign out on this device?\n\nYour data stays safe in the cloud. This device\'s offline copy is cleared.')) return;
   if (C.timer) await cloudSave();
   try { await sb.auth.signOut(); } catch { }
-  try { localStorage.removeItem('mt-data'); localStorage.removeItem('mt-tmdb'); localStorage.removeItem('mt-user'); localStorage.removeItem('mt-trakt'); } catch { }
+  try { localStorage.removeItem('mt-data'); localStorage.removeItem('mt-tmdb'); localStorage.removeItem('mt-user'); localStorage.removeItem('mt-trakt'); localStorage.removeItem('mt-hc'); localStorage.removeItem('mt-hc-lib'); localStorage.removeItem('mt-hc-recs'); } catch { }
   try { await IDB.set('data', ''); await IDB.set('snapshots', []); } catch { }
   location.reload();
 }
@@ -3153,6 +3411,7 @@ async function startApp() {
   setTimeout(recsAuto, 15000);
   setTimeout(tvRecsAuto, 40000);
   traktAfterStart();
+  hcAfterStart();
 }
 (async function init() {
   if (!CLOUD_READY) return showAuth();
