@@ -268,7 +268,12 @@ dialog h2{margin:0 0 14px;font-size:17px}
 .bk-year{margin:14px 0 6px;font-size:14px}
 .bk-dlg{display:flex;gap:16px;align-items:flex-start}.bk-dlg img{width:120px;border-radius:8px;flex:none}
 .bk-desc{max-height:200px;overflow:auto;white-space:pre-line}
+.bkgrid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
+.bk-prog{height:5px;border-radius:3px;background:var(--panel2);overflow:hidden;margin-top:2px}.bk-prog span{display:block;height:100%;background:var(--accent)}
+.bk-stars{display:flex;align-items:center;gap:2px}.bk-star{background:none;border:0;font-size:26px;line-height:1;cursor:pointer;color:var(--muted);padding:0 2px}.bk-star.on{color:#e0a100}.bk-starv{margin:0 8px}
+.cst small{-webkit-line-clamp:4!important}
 @media(max-width:560px){.bk-dlg{flex-direction:column}.bk-dlg img{width:100px}}
+.wknav{display:inline-flex;gap:2px;margin-left:6px;vertical-align:middle}
 .csgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:14px 12px;padding:2px 0 8px}
 .cst{display:flex;flex-direction:column;gap:3px;font-size:12px;line-height:1.25;min-width:0}
 .cst .pimg{position:relative;aspect-ratio:2/3;border-radius:8px;overflow:hidden;background:var(--panel2);display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform .12s,box-shadow .12s}
@@ -675,12 +680,13 @@ function homeUpNextHtml() {
 }
 function homeWeekHtml() {
   const d = db.sync.trakt; if (!traktOn() || !d || !d.cal) return '';
-  const end = isoDay(new Date(Date.now() + 7 * 864e5)), mine = new Set(Object.values(d.links || {}).filter(Boolean).map(String));
-  const items = d.cal.items.filter(i => { const k = isoDay(new Date(i.at)); return k >= today() && k < end && mine.has(String(i.tid)); }).sort((a, b) => cmpStr(a.at, b.at));
+  const wk = Math.max(-3, Math.min(0, +ui.hwk || 0)), start = isoDay(new Date(Date.now() + wk * 7 * 864e5)), end = isoDay(new Date(Date.now() + (wk + 1) * 7 * 864e5)), mine = new Set(Object.values(d.links || {}).filter(Boolean).map(String));
+  const wkTitle = ['Next 7 days', 'Last 7 days', '8–14 days ago', '15–21 days ago'][-wk];
+  const items = d.cal.items.filter(i => { const k = isoDay(new Date(i.at)); return k >= start && k < end && mine.has(String(i.tid)); }).sort((a, b) => wk < 0 ? cmpStr(b.at, a.at) : cmpStr(a.at, b.at));
   const tag = t => ({ series_premiere: 'Series premiere', season_premiere: 'Premiere', mid_season_finale: 'Mid-season finale', season_finale: 'Season finale', series_finale: 'Series finale', mid_season_premiere: 'Returns' })[t] || '';
-  const day = k => { const n = daysUntil(k); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : parseDay(k).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); };
-  return `<div class="card"><h3><span class="h-link" data-act="goComing" title="Open Coming Soon">📅 Next 7 days</span> <span class="sub">${items.length} episode${items.length === 1 ? '' : 's'} of shows in your tracker</span><span class="spacer"></span><button class="btn sm" data-act="goComing">All coming soon →</button></h3>
-    ${!items.length ? '<div class="empty">No episodes of your shows in the next week.</div>' : `<div class="wk">${items.map(i => `<div class="wkr"><span class="when">${esc(day(isoDay(new Date(i.at))))}</span><img class="wkimg" src="${esc(tkImg(i.img))}" alt="" loading="lazy"><b class="wks">${esc(i.show)}</b><span class="muted small wke">${esc(epCode(i.s, i.e))}${i.title ? ' · ' + esc(i.title) : ''}</span>${tag(i.type) ? `<span class="kind ${i.type === 'mid_season_finale' ? 'k-midfinale' : 'k-finale'}">${tag(i.type)}</span>` : ''}</div>`).join('')}</div>`}</div>`;
+  const day = k => { const n = daysUntil(k); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? 'Yesterday' : parseDay(k).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); };
+  return `<div class="card"><h3><span class="h-link" data-act="goComing" title="Open Coming Soon">📅 ${wkTitle}</span> <span class="wknav"><button class="btn sm ghost" data-act="hwk" data-v="-1" title="Earlier week" ${wk <= -3 ? 'disabled' : ''}>‹</button><button class="btn sm ghost" data-act="hwk" data-v="1" title="Later week" ${wk >= 0 ? 'disabled' : ''}>›</button></span> <span class="sub">${items.length} episode${items.length === 1 ? '' : 's'} of shows in your tracker</span><span class="spacer"></span><button class="btn sm" data-act="goComing">All coming soon →</button></h3>
+    ${!items.length ? `<div class="empty">${wk ? 'No episodes of your shows aired that week.' : 'No episodes of your shows in the next week.'}</div>` : `<div class="wk">${items.map(i => `<div class="wkr"><span class="when">${esc(day(isoDay(new Date(i.at))))}</span><img class="wkimg" src="${esc(tkImg(i.img))}" alt="" loading="lazy"><b class="wks">${esc(i.show)}</b><span class="muted small wke">${esc(epCode(i.s, i.e))}${i.title ? ' · ' + esc(i.title) : ''}</span>${tag(i.type) ? `<span class="kind ${i.type === 'mid_season_finale' ? 'k-midfinale' : 'k-finale'}">${tag(i.type)}</span>` : ''}</div>`).join('')}</div>`}</div>`;
 }
 function renderHome() {
   return `<div class="home3">
@@ -2426,10 +2432,11 @@ async function traktSync(manual) {
       for (const t of todo) { TS.msg = `Checking what's next to watch… ${++i} of ${todo.length}`; paintTrakt(); try { await traktProgress(t); fails = 0; } catch (e) { if (e.status === 401) throw e; if (++fails >= 2) break; } await sleep(1100); }
       Object.values(shows).forEach(t => { if (t.pAt && t.left === 0) t.next = null; });
     }
-    if (manual || !d.cal || d.cal.v !== 2 || Date.now() - new Date(d.cal.at) > 6 * 3600e3) {
+    if (manual || !d.cal || d.cal.v !== 3 || Date.now() - new Date(d.cal.at) > 6 * 3600e3) {
       TS.msg = 'Loading the episode calendar…'; paintTrakt();
       const c = await trakt(`/calendars/my/shows/${today()}/33?extended=full,images`).catch(e => { if (e.status === 401) throw e; return null; });
-      if (c) d.cal = { v: 2, at: nowIso(), items: (c || []).map(x => ({ at: x.first_aired, s: x.episode.season, e: x.episode.number, title: x.episode.title || '', type: x.episode.episode_type || '', show: x.show.title, tid: x.show.ids.trakt, net: x.show.network || '', img: ((x.show.images || {}).poster || [])[0] || '' })) };
+      const p = c ? await sleep(1100).then(() => trakt(`/calendars/my/shows/${isoDay(new Date(Date.now() - 21 * 864e5))}/21?extended=full,images`)).catch(() => []) : null;
+      if (c) d.cal = { v: 3, at: nowIso(), items: [...(p || []), ...c].filter((x, i, a) => a.findIndex(y => y.episode.ids.trakt === x.episode.ids.trakt) === i).map(x => ({ at: x.first_aired, s: x.episode.season, e: x.episode.number, title: x.episode.title || '', type: x.episode.episode_type || '', show: x.show.title, tid: x.show.ids.trakt, net: x.show.network || '', img: ((x.show.images || {}).poster || [])[0] || '' })) };
     }
     let filled = 0; normalizeNetworks();
     db.shows.forEach(s => {
@@ -2515,22 +2522,22 @@ function traktNextHtml() {
 /* ---------- episode calendar (Coming Soon tab) ---------- */
 function traktCalHtml() {
   const d = db.sync.trakt; if (!traktOn() || !d || !d.cal) return '';
-  const days = ui.cs.tkDays === 33 ? 33 : 14, end = isoDay(new Date(Date.now() + days * 864e5)), mine = new Set(Object.values(d.links || {}).filter(Boolean).map(String));
-  const inWin = d.cal.items.filter(i => { const day = isoDay(new Date(i.at)); return day >= today() && day <= end; });
+  const days = [33, -14].includes(ui.cs.tkDays) ? ui.cs.tkDays : 14, past = days < 0, end = isoDay(new Date(Date.now() + days * 864e5)), mine = new Set(Object.values(d.links || {}).filter(Boolean).map(String));
+  const inWin = d.cal.items.filter(i => { const day = isoDay(new Date(i.at)); return past ? day >= end && day < today() : day >= today() && day <= end; });
   const others = inWin.filter(i => !mine.has(String(i.tid))), otherShows = new Set(others.map(i => i.tid)).size;
-  const items = inWin.filter(i => !ui.cs.tkMine || mine.has(String(i.tid))).sort((a, b) => cmpStr(a.at, b.at));
+  const items = inWin.filter(i => !ui.cs.tkMine || mine.has(String(i.tid))).sort((a, b) => past ? cmpStr(b.at, a.at) : cmpStr(a.at, b.at));
   const groups = new Map(); items.forEach(i => { const k = isoDay(new Date(i.at)); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(i); });
   const tag = t => ({ series_premiere: 'Series premiere', season_premiere: 'Season premiere', mid_season_finale: 'Mid-season finale', season_finale: 'Season finale', series_finale: 'Series finale', mid_season_premiere: 'Returns' })[t] || '';
-  const label = k => { const n = daysUntil(k); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : parseDay(k).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }); };
+  const label = k => { const n = daysUntil(k); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? 'Yesterday' : parseDay(k).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }); };
   const sid = i => { const e = Object.entries(d.links || {}).find(([, v]) => String(v) === String(i.tid)); return e ? e[0] : ''; };
   const time = i => new Date(i.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   const tile = i => { const id = sid(i); return posterTile({ img: tkImg(i.img) || (id ? showPoster(findShow(id)) : ''), title: i.show, when: time(i), kind: tag(i.type), kindCls: i.type === 'mid_season_finale' ? 'k-midfinale' : 'k-finale', sub: epCode(i.s, i.e) + (i.title ? ' · ' + i.title : ''), act: id ? 'editShow' : '', id }); };
   const row = i => `<div class="soon-item"><span class="when">${time(i)}</span>${tag(i.type) ? `<span class="kind ${i.type === 'mid_season_finale' ? 'k-midfinale' : 'k-finale'}">${tag(i.type)}</span>` : ''}<span class="grow"><b>${esc(i.show)}</b> <span class="muted small">${esc(epCode(i.s, i.e))}${i.title ? ' · ' + esc(i.title) : ''}${i.net ? ' · ' + esc(i.net) : ''}</span></span></div>`;
   const hideTip = ui.cs.tkMine ? `Showing only shows in your tracker. Click to also show the ${otherShows} you follow on Trakt but haven't added here.` : `Hide the ${otherShows} show${otherShows > 1 ? 's' : ''} you follow on Trakt but haven't added to your tracker`;
   return `<div class="card"><h3>📺&nbsp;Every upcoming episode <span class="sub">from Trakt: every show you watch or follow there</span><span class="spacer"></span>
-      <span class="seg-mini">${[[14, 'Next 2 weeks'], [33, 'Next month']].map(([n, l]) => `<button class="chip ${days === n ? 'on' : ''}" data-act="tkCalDays" data-v="${n}">${l}</button>`).join('')}</span>
+      <span class="seg-mini">${[[-14, '← Past 2 weeks'], [14, 'Next 2 weeks'], [33, 'Next month']].map(([n, l]) => `<button class="chip ${days === n ? 'on' : ''}" data-act="tkCalDays" data-v="${n}">${l}</button>`).join('')}</span>
       ${otherShows || ui.cs.tkMine ? `<button class="chip ${ui.cs.tkMine ? 'on' : ''}" data-act="tkCalMine" title="${esc(hideTip)}">${ui.cs.tkMine ? '✓ ' : ''}Only shows in my tracker</button>` : ''}</h3>
-    <div class="small muted" style="margin:-4px 0 8px">${items.length} episode${items.length === 1 ? '' : 's'} in the ${days === 14 ? 'next 2 weeks' : 'next month'}${ui.cs.tkMine && others.length ? ` · ${others.length} hidden from show${otherShows > 1 ? 's' : ''} not in your tracker` : !ui.cs.tkMine && otherShows ? ` · includes ${otherShows} show${otherShows > 1 ? 's' : ''} you follow on Trakt but haven't added here` : ''}</div>
+    <div class="small muted" style="margin:-4px 0 8px">${items.length} episode${items.length === 1 ? '' : 's'} in the ${past ? 'past 2 weeks' : days === 14 ? 'next 2 weeks' : 'next month'}${ui.cs.tkMine && others.length ? ` · ${others.length} hidden from show${otherShows > 1 ? 's' : ''} not in your tracker` : !ui.cs.tkMine && otherShows ? ` · includes ${otherShows} show${otherShows > 1 ? 's' : ''} you follow on Trakt but haven't added here` : ''}</div>
     ${!items.length ? '<div class="empty">No episodes in this window.</div>' : [...groups.entries()].map(([k, l]) => `<div class="tk-day">${esc(label(k))}</div>${csPosters() ? `<div class="csgrid">${l.map(tile).join('')}</div>` : `<div class="soon">${l.map(row).join('')}</div>`}`).join('')}
   </div>`;
 }
@@ -3017,7 +3024,7 @@ async function hc(query, variables = {}, retry = true) {
 const HC_BOOK = `id title slug release_year release_date pages rating users_count description cached_tags image { url } contributions(limit: 3) { author { id name } }`;
 const hcGenres = tags => ((tags && tags.Genre) || []).map(x => typeof x === 'string' ? x : x.tag).filter(Boolean).slice(0, 6);
 const hcBook = b => ({ bid: b.id, title: b.title || 'Untitled', slug: b.slug || '', year: b.release_year || (b.release_date ? +String(b.release_date).slice(0, 4) : null), date: b.release_date || '', pages: b.pages || null, avg: b.rating ? Math.round(b.rating * 10) / 10 : null, readers: b.users_count || 0, desc: String(b.description || '').slice(0, 700), img: (b.image && b.image.url) || '', authors: (b.contributions || []).map(c => c.author && c.author.name).filter(Boolean), aids: (b.contributions || []).map(c => c.author && c.author.id).filter(Boolean), genres: hcGenres(b.cached_tags) });
-const hcRow = r => { const rd = (r.user_book_reads || [])[0] || {}; return { ...hcBook(r.book || {}), ub: r.id, st: r.status_id, rating: r.rating || null, added: String(r.date_added || '').slice(0, 10), fin: String(rd.finished_at || '').slice(0, 10), started: String(rd.started_at || '').slice(0, 10) }; };
+const hcRow = r => { const rd = (r.user_book_reads || [])[0] || {}, b = hcBook(r.book || {}); return { ...b, pages: (r.edition && r.edition.pages) || b.pages, ub: r.id, st: r.status_id, rating: r.rating || null, added: String(r.date_added || '').slice(0, 10), upd: String(r.updated_at || '').slice(0, 10), rid: rd.id || null, pg: rd.progress_pages || null, fin: String(rd.finished_at || '').slice(0, 10), started: String(rd.started_at || '').slice(0, 10) }; };
 let HCL = (() => { try { return JSON.parse(localStorage.getItem('mt-hc-lib') || 'null'); } catch { return null; } })();
 let HCR = (() => { try { return JSON.parse(localStorage.getItem('mt-hc-recs') || 'null'); } catch { return null; } })();
 const HCS = { busy: false, err: '', recBusy: false, res: null, searching: false, sq: '' };
@@ -3032,7 +3039,7 @@ async function hcLoad(force) {
     const m = (await hc('query { me { id username } }')).me, me = Array.isArray(m) ? m[0] : m;
     const rows = [];
     for (let off = 0; ; off += 500) {
-      const d = await hc(`query($u: Int!, $o: Int!) { user_books(where: {user_id: {_eq: $u}}, order_by: {id: asc}, limit: 500, offset: $o) { id status_id rating date_added user_book_reads(order_by: {id: desc}, limit: 1) { started_at finished_at } book { ${HC_BOOK} } } }`, { u: me.id, o: off });
+      const d = await hc(`query($u: Int!, $o: Int!) { user_books(where: {user_id: {_eq: $u}}, order_by: {id: asc}, limit: 500, offset: $o) { id status_id rating date_added updated_at edition { pages } user_book_reads(order_by: {id: desc}, limit: 1) { id started_at finished_at progress_pages } book { ${HC_BOOK} } } }`, { u: me.id, o: off });
       rows.push(...d.user_books); if (d.user_books.length < 500) break;
     }
     HCL = { at: nowIso(), me: { id: me.id, username: me.username }, books: rows.map(hcRow) }; hcSaveLib();
@@ -3059,7 +3066,7 @@ async function hcRecs(force) {
   const aw = Object.fromEntries(T.authors.map(a => [a.id, a.w])), gw = Object.fromEntries(T.genres);
   const since = isoDay(new Date(Date.now() - 2 * 365 * 864e5)), out = {}, notes = [];
   const add = (list, why) => list.map(hcBook).forEach(b => {
-    if (hcHave(b.bid) || /\b(box(ed)? set|collection|omnibus|books? \d+\s*[-–]\s*\d+)\b/i.test(b.title)) return;
+    if (hcHave(b.bid) || /\b(box(ed)? set|collection|omnibus|books? \d+\s*[-–]\s*\d+)\b/i.test(b.title) || /audible|audio ?drama|audiobook|podcast/i.test(b.title + ' ' + b.desc)) return;
     const a = (b.aids || []).reduce((s, id) => s + (aw[id] || 0), 0), g = b.genres.reduce((s, x) => s + (gw[x] || 0), 0);
     const fresh = b.date && b.date >= since ? 3 : 0;
     const score = a * 2 + g * 0.6 + Math.log10(1 + b.readers) + fresh + (b.avg ? (b.avg - 3.5) * 2 : 0);
@@ -3067,13 +3074,13 @@ async function hcRecs(force) {
   });
   try {
     if (aids.length) {
-      const d = await hc(`query($a: [Int!]) { fresh: books(where: {contributions: {author_id: {_in: $a}}, release_date: {_gte: "${since}"}}, order_by: {release_date: desc}, limit: 40) { ${HC_BOOK} } best: books(where: {contributions: {author_id: {_in: $a}}, users_count: {_gte: 100}}, order_by: {users_count: desc}, limit: 60) { ${HC_BOOK} } }`, { a: aids });
+      const d = await hc(`query($a: [Int!]) { fresh: books(where: {contributions: {author_id: {_in: $a}}, release_date: {_gte: "${since}"}, pages: {_gt: 40}}, order_by: {release_date: desc}, limit: 40) { ${HC_BOOK} } best: books(where: {contributions: {author_id: {_in: $a}}, users_count: {_gte: 100}, pages: {_gt: 40}}, order_by: {users_count: desc}, limit: 60) { ${HC_BOOK} } }`, { a: aids });
       add(d.fresh, 'New from an author you like'); add(d.best, 'More from an author you like');
     }
   } catch (e) { notes.push('authors: ' + e.message); console.warn('hc recs authors', e); }
   try {
     if (gs.length) {
-      const d = await hc(`query($g: [String!]) { books(where: {taggings: {tag: {tag: {_in: $g}}}, users_count: {_gte: 500}, release_year: {_gte: ${new Date().getFullYear() - 10}}}, order_by: {users_count: desc}, limit: 80) { ${HC_BOOK} } }`, { g: gs });
+      const d = await hc(`query($g: [String!]) { books(where: {taggings: {tag: {tag: {_in: $g}}}, users_count: {_gte: 500}, release_year: {_gte: ${new Date().getFullYear() - 10}}, pages: {_gt: 40}}, order_by: {users_count: desc}, limit: 80) { ${HC_BOOK} } }`, { g: gs });
       add(d.books, 'Popular in genres you read');
     }
   } catch (e) { notes.push('genres: ' + e.message); console.warn('hc recs genres', e); }
@@ -3092,21 +3099,22 @@ async function hcSearch(q) {
   HCS.searching = false; render();
 }
 const bkFind = bid => hcHave(bid) || (HCR && HCR.items.find(b => b.bid === bid)) || (HCS.res || []).find(b => b.bid === bid);
+async function hcMut(q, v, key) { const d = await hc(q, v), x = d[key] || {}; if (x.error) throw new Error(x.error); return x; }
+/* put a book on a shelf (want to read / reading); finishing goes through the finish dialog */
 async function hcSetStatus(bid, st) {
+  if (st === 3) return bkFinishDlg(bid);
   const b = bkFind(bid); if (!b) return; const have = hcHave(bid);
   try {
-    if (have) {
-      const d = await hc(`mutation($id: Int!, $s: Int!) { update_user_book(id: $id, object: {status_id: $s}) { error } }`, { id: have.ub, s: st });
-      if (d.update_user_book && d.update_user_book.error) throw new Error(d.update_user_book.error);
-      have.st = st; if (st === 3 && !have.fin) have.fin = today(); if (st === 2 && !have.started) have.started = today();
-    } else {
-      const d = await hc(`mutation($b: Int!, $s: Int!) { insert_user_book(object: {book_id: $b, status_id: $s}) { id error } }`, { b: bid, s: st });
-      const x = d.insert_user_book || {}; if (x.error) throw new Error(x.error);
-      HCL.books.push({ ...b, ub: x.id, st, rating: null, added: today(), fin: st === 3 ? today() : '', started: st === 2 ? today() : '' });
-    }
-    hcSaveLib(); if (HCR) HCR.items = HCR.items.filter(x => !hcHave(x.bid));
-    toast(`“${b.title}” → ${HC_ST[st]} (saved on Hardcover)`); render();
+    if (have) { await hcMut(`mutation($id: Int!, $s: Int!) { update_user_book(id: $id, object: {status_id: $s}) { error } }`, { id: have.ub, s: st }, 'update_user_book'); have.st = st; have.upd = today(); }
+    else { const x = await hcMut(`mutation($b: Int!, $s: Int!) { insert_user_book(object: {book_id: $b, status_id: $s}) { id error } }`, { b: bid, s: st }, 'insert_user_book'); HCL.books.push({ ...b, ub: x.id, st, rating: null, added: today(), upd: today(), rid: null, pg: null, fin: '', started: '' }); }
+    if (st === 2) { const h = hcHave(bid); if (h && !h.started) { await hcSaveRead(h, { started_at: today() }); h.started = today(); } }
+    hcSaveLib(); toast(`“${b.title}” → ${HC_ST[st]} (saved on Hardcover)`); render();
   } catch (e) { alert('Hardcover: ' + e.message); }
+}
+/* the current read record: update it, or start one */
+async function hcSaveRead(h, obj) {
+  if (h.rid) await hcMut(`mutation($id: Int!, $o: DatesReadInput!) { update_user_book_read(id: $id, object: $o) { error } }`, { id: h.rid, o: obj }, 'update_user_book_read');
+  else { const x = await hcMut(`mutation($u: Int!, $o: DatesReadInput!) { insert_user_book_read(user_book_id: $u, user_book_read: $o) { id error } }`, { u: h.ub, o: obj }, 'insert_user_book_read'); h.rid = x.id || null; }
 }
 async function hcRemove(bid) {
   const have = hcHave(bid); if (!have || !confirm(`Remove “${have.title}” from your Hardcover library?`)) return;
@@ -3114,60 +3122,118 @@ async function hcRemove(bid) {
   catch (e) { alert('Hardcover: ' + e.message); }
 }
 const bkStars = r => r ? '★'.repeat(Math.floor(r)) + (r % 1 >= 0.5 ? '½' : '') : '';
-function bkBtns(b, st) {
+const starPick = (name, v) => `<div class="bk-stars" data-name="${name}">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="bk-star" data-dlg="bkStar" data-n="${n}">☆</button>`).join('')}<input type="hidden" name="${name}" value="${v || ''}"><span class="bk-starv muted small"></span><button type="button" class="btn sm ghost" data-dlg="bkStar" data-n="0">Clear</button></div>`;
+function paintStars(box) {
+  const v = +box.querySelector('input').value || 0;
+  box.querySelectorAll('.bk-star').forEach(b => { const n = +b.dataset.n; b.textContent = v >= n ? '★' : v >= n - 0.5 ? '⯪' : '☆'; b.classList.toggle('on', v >= n - 0.5); });
+  box.querySelector('.bk-starv').textContent = v ? v + ' / 5' : 'No rating';
+}
+/* finish (or edit) a read: stars + finish date, saved to Hardcover */
+function bkFinishDlg(bid) {
+  const b = bkFind(bid); if (!b) return; const have = hcHave(bid), done = have && have.st === 3;
+  openDialog(`<h2>${done ? 'Edit' : 'Finished'} “${esc(b.title)}”</h2>
+    <div class="field"><span>Your rating <span class="muted small">(click a star twice for a half star)</span></span>${starPick('rating', have && have.rating)}</div>
+    <label class="field"><span>Finished on</span><input type="date" name="fin" value="${esc((have && have.fin) || (done ? '' : today()))}" max="${today()}"></label>
+    ${done && !have.fin ? '<p class="small muted" style="margin-top:-4px">No finish date was recorded on Goodreads for this one. Add it if you remember.</p>' : ''}
+    <div class="dlg-acts"><span class="spacer"></span><button class="btn" type="button" data-dlg="cancel">Cancel</button><button class="btn primary" value="save">Save to Hardcover</button></div>`,
+    fd => { bkFinishSave(bid, +fd.get('rating') || null, fd.get('fin') || ''); });
+  paintStars($('#dlg .bk-stars'));
+}
+async function bkFinishSave(bid, rating, fin) {
+  const b = bkFind(bid); if (!b) return; let h = hcHave(bid);
+  try {
+    if (h) await hcMut(`mutation($id: Int!, $o: UserBookUpdateInput!) { update_user_book(id: $id, object: $o) { error } }`, { id: h.ub, o: { status_id: 3, rating } }, 'update_user_book');
+    else { const x = await hcMut(`mutation($o: UserBookCreateInput!) { insert_user_book(object: $o) { id error } }`, { o: { book_id: bid, status_id: 3, rating } }, 'insert_user_book'); h = { ...b, ub: x.id, added: today(), rid: null, pg: null, started: '', fin: '' }; HCL.books.push(h); }
+    const o = {}; if (fin) o.finished_at = fin; if (h.pages) o.progress_pages = h.pages;
+    if (fin || (h.rid && h.pages)) await hcSaveRead(h, o);
+    Object.assign(h, { st: 3, rating, fin: fin || h.fin, upd: today(), pg: h.pages || h.pg });
+    hcSaveLib(); toast(`“${b.title}” saved on Hardcover: read${rating ? ', ' + bkStars(rating) : ''}${fin ? ', finished ' + fmtDate(fin) : ''}`); render();
+  } catch (e) { alert('Hardcover: ' + e.message); }
+}
+/* page progress for books you're reading */
+function bkPageDlg(bid) {
+  const h = hcHave(bid); if (!h) return;
+  openDialog(`<h2>Where are you in “${esc(h.title)}”?</h2>
+    <label class="field"><span>Page you're on${h.pages ? ` <span class="muted small">of ${h.pages}</span>` : ''}</span><input type="number" name="pg" min="0" ${h.pages ? `max="${h.pages}"` : ''} value="${h.pg || ''}" autofocus></label>
+    <div class="dlg-acts"><span class="spacer"></span><button class="btn" type="button" data-dlg="cancel">Cancel</button><button class="btn primary" value="save">Save to Hardcover</button></div>`,
+    fd => { bkPageSave(bid, Math.max(0, parseInt(fd.get('pg'), 10) || 0)); });
+}
+async function bkPageSave(bid, pg) {
+  const h = hcHave(bid); if (!h) return;
+  try {
+    const o = { progress_pages: pg }; if (!h.started) o.started_at = today();
+    await hcSaveRead(h, o); Object.assign(h, { pg, upd: today(), started: h.started || today() }); hcSaveLib();
+    toast(`“${h.title}”: page ${pg}${h.pages ? ' of ' + h.pages : ''}`); render();
+    if (h.pages && pg >= h.pages && confirm(`That's the last page. Mark “${h.title}” as finished?`)) bkFinishDlg(bid);
+  } catch (e) { alert('Hardcover: ' + e.message); }
+}
+const bkHidden = () => (db.sync.bkHide ||= []);
+const bkRecList = () => ((HCR && HCR.items) || []).filter(b => !hcHave(b.bid) && !bkHidden().includes(b.bid));
+function bkBtns(b, st, ctx) {
   const B = (s, l) => `<button class="btn sm" data-act="bkSet" data-id="${b.bid}" data-v="${s}">${l}</button>`;
+  if (ctx === 'rec') return B(1, '+ Want to read') + `<button class="btn sm ghost" data-act="bkHide" data-id="${b.bid}" title="Not interested: show me something else">✕</button>`;
   if (!st) return B(1, '+ Want to read') + B(2, 'Reading');
   if (st === 1) return B(2, 'Start');
-  if (st === 2 || st === 4) return B(3, '✓ Finished');
+  if (st === 2 || st === 4) return `<button class="btn sm" data-act="bkPage" data-id="${b.bid}">Page…</button>` + B(3, '✓ Finished');
+  if (st === 3) return `<button class="btn sm ghost" data-act="bkSet" data-id="${b.bid}" data-v="3">${(hcHave(b.bid) || {}).rating ? 'Edit' : 'Rate'}</button>`;
   return '';
 }
-function bkTile(b) {
-  const st = (hcHave(b.bid) || {}).st || 0, lib = hcHave(b.bid);
+function bkTile(b, ctx) {
+  const lib = hcHave(b.bid), st = lib ? lib.st : 0;
   const sub = [b.authors[0], b.year].filter(Boolean).join(' · ');
   const when = lib && lib.rating ? bkStars(lib.rating) : b.isNew ? 'New' : '';
-  return posterTile({ img: b.img, title: b.title, when, kind: b.why || '', kindCls: 'k-book', sub, act: 'bkOpen', id: b.bid, extra: `<div class="bk-acts">${bkBtns(b, st)}</div>` });
+  let extra = '';
+  if (lib && (st === 2 || st === 4)) {
+    const pct = lib.pages && lib.pg ? Math.min(100, Math.round(lib.pg / lib.pages * 100)) : 0;
+    extra = `<div class="bk-prog" title="${pct}%"><span style="width:${pct}%"></span></div><small>${lib.pg ? `Page ${lib.pg}` : 'Page not set'}${lib.pages ? ` of ${lib.pages}` : ''}${pct ? ` · ${pct}%` : ''}</small><small>${lib.upd ? 'Updated ' + fmtDate(lib.upd) : lib.started ? 'Started ' + fmtDate(lib.started) : ''}</small>`;
+  } else if (lib && st === 3) extra = `<small>${lib.fin ? 'Finished ' + fmtDate(lib.fin) : lib.added ? 'Added ' + fmtDate(lib.added) + ' · no finish date' : ''}</small>`;
+  return posterTile({ img: b.img, title: b.title, when, kind: ctx === 'rec' ? b.why || '' : '', kindCls: 'k-book', sub, act: 'bkOpen', id: b.bid, extra: extra + `<div class="bk-acts">${bkBtns(b, st, ctx)}</div>` });
 }
 function bkOpen(bid) {
   const b = bkFind(bid); if (!b) return; const lib = hcHave(bid), st = lib ? lib.st : 0;
-  const B = (s, l) => st === s ? '' : `<button class="btn" type="button" data-dlg="bkSet" data-id="${b.bid}" data-v="${s}">${l}</button>`;
+  const B = (s, l) => st === s && s !== 3 ? '' : `<button class="btn" type="button" data-dlg="bkSet" data-id="${b.bid}" data-v="${s}">${s === 3 && st === 3 ? 'Edit rating / date' : l}</button>`;
   openDialog(`<div class="bk-dlg">${b.img ? `<img src="${esc(b.img)}" alt="">` : ''}<div>
     <h2 style="margin-top:0">${esc(b.title)}</h2>
     <p class="muted" style="margin:-6px 0 8px">${esc([b.authors.join(', '), b.year, b.pages ? b.pages + ' pages' : ''].filter(Boolean).join(' · '))}</p>
-    <p class="small">${lib ? `<b>${HC_ST[st]}</b>${lib.rating ? ' · your rating ' + bkStars(lib.rating) : ''}${lib.fin ? ' · finished ' + fmtDate(lib.fin) : ''}` : '<span class="muted">Not in your library</span>'}${b.avg ? ` · Hardcover avg ${b.avg}★` : ''}${b.readers ? ` · ${b.readers.toLocaleString()} readers` : ''}</p>
+    <p class="small">${lib ? `<b>${HC_ST[st]}</b>${lib.rating ? ' · your rating ' + bkStars(lib.rating) : ''}${lib.fin ? ' · finished ' + fmtDate(lib.fin) : ''}${(st === 2 || st === 4) && lib.pg ? ` · page ${lib.pg}${lib.pages ? ' of ' + lib.pages : ''}` : ''}` : '<span class="muted">Not in your library</span>'}${b.avg ? ` · Hardcover avg ${b.avg}★` : ''}${b.readers ? ` · ${b.readers.toLocaleString()} readers` : ''}</p>
     ${b.genres.length ? `<p class="small muted">${b.genres.map(esc).join(' · ')}</p>` : ''}
     ${b.desc ? `<p class="small bk-desc">${esc(b.desc)}${b.desc.length >= 700 ? '…' : ''}</p>` : ''}
   </div></div>
-  <div class="dlg-acts">${B(1, 'Want to read')}${B(2, 'Reading')}${B(3, 'Read')}${lib ? `<button class="btn ghost" type="button" data-dlg="bkRemove" data-id="${b.bid}">Remove</button>` : ''}<span class="spacer"></span>${b.slug ? `<a class="btn" href="https://hardcover.app/books/${encodeURIComponent(b.slug)}" target="_blank" rel="noopener">Open on Hardcover ↗</a>` : ''}<button class="btn primary" type="button" data-dlg="cancel">Close</button></div>`, () => false);
+  <div class="dlg-acts">${B(1, 'Want to read')}${B(2, 'Reading')}${st === 2 || st === 4 ? `<button class="btn" type="button" data-dlg="bkPage" data-id="${b.bid}">Update page</button>` : ''}${B(3, 'Finished')}${lib ? `<button class="btn ghost" type="button" data-dlg="bkRemove" data-id="${b.bid}">Remove</button>` : ''}<span class="spacer"></span>${b.slug ? `<a class="btn" href="https://hardcover.app/books/${encodeURIComponent(b.slug)}" target="_blank" rel="noopener">Open on Hardcover ↗</a>` : ''}<button class="btn primary" type="button" data-dlg="cancel">Close</button></div>`, () => false);
 }
 function renderBooks() {
   const f = ui.bk;
-  if (!hcOn()) return `<div class="home"><div class="card"><h3>Books</h3>
+  if (!hcOn()) return `<div class="home3"><div class="card"><h3>Books</h3>
     <p>Your books live on <b>Hardcover</b>. Connect it once and this tab shows what you're reading, your want-to-read list, everything you've read with your ratings, and picks for you, and lets you add books straight to Hardcover.</p>
     ${HCS.err ? `<p class="small" style="color:var(--danger)">${esc(HCS.err)}</p>` : ''}
     <div class="toolbar"><button class="btn primary" data-act="hcConnect">Connect Hardcover</button></div></div></div>`;
-  if (!HCL) { if (!HCS.busy && !HCS.err) hcLoad(true); return `<div class="home"><div class="card"><h3>Books</h3>${HCS.err ? `<p style="color:var(--danger)">Could not load your Hardcover library: ${esc(HCS.err)}</p><div class="toolbar"><button class="btn primary" data-act="bkRefresh">Try again</button><button class="btn" data-act="hcDisconnect">Disconnect</button></div>` : `<p class="muted">Loading your Hardcover library…</p>`}</div></div>`; }
+  if (!HCL) { if (!HCS.busy && !HCS.err) hcLoad(true); return `<div class="home3"><div class="card"><h3>Books</h3>${HCS.err ? `<p style="color:var(--danger)">Could not load your Hardcover library: ${esc(HCS.err)}</p><div class="toolbar"><button class="btn primary" data-act="bkRefresh">Try again</button><button class="btn" data-act="hcDisconnect">Disconnect</button></div>` : `<p class="muted">Loading your Hardcover library…</p>`}</div></div>`; }
   const L = hcLib(), cnt = s => L.filter(b => s.includes(b.st)).length;
   const chip = (v, l, n) => `<button class="chip ${f.view === v ? 'on' : ''}" data-act="bkView" data-v="${v}">${l}${n != null ? `<span class="n">${n}</span>` : ''}</button>`;
   const q = f.q.trim().toLowerCase(), hit = b => !q || (b.title + ' ' + b.authors.join(' ')).toLowerCase().includes(q);
+  const grid = (l, ctx) => l.length ? `<div class="csgrid bkgrid">${l.map(b => bkTile(b, ctx)).join('')}</div>` : '<p class="muted">Nothing here yet.</p>';
   let body = '';
-  const grid = l => l.length ? `<div class="csgrid">${l.map(bkTile).join('')}</div>` : '<p class="muted">Nothing here yet.</p>';
   if (f.view === 'recs') {
+    const l = bkRecList().filter(hit).slice(0, 30), nh = bkHidden().length;
     body = HCS.recBusy && !HCR ? '<p class="muted">Finding books for you…</p>'
-      : `<p class="small muted" style="margin-top:0">Picked from the authors and genres you rate highest${HCR ? ` · updated ${ago(new Date(HCR.at).getTime())}` : ''}. <button class="btn sm" data-act="bkRecs">${HCS.recBusy ? 'Updating…' : '↻ Refresh'}</button></p>${HCR && HCR.err ? `<p class="small muted">Some picks unavailable (${esc(HCR.err)})</p>` : ''}${grid(((HCR && HCR.items) || []).filter(b => !hcHave(b.bid)).filter(hit))}`;
+      : `<p class="small muted" style="margin-top:0">Picked from the authors and genres you rate highest${HCR ? ` · updated ${ago(new Date(HCR.at).getTime())}` : ''}. ✕ hides a pick and shows another. <button class="btn sm" data-act="bkRecs">${HCS.recBusy ? 'Updating…' : '↻ Refresh'}</button>${nh ? ` <button class="btn sm ghost" data-act="bkUnhide">Show ${nh} hidden</button>` : ''}</p>${HCR && HCR.err ? `<p class="small muted">Some picks unavailable (${esc(HCR.err)})</p>` : ''}${grid(l, 'rec')}`;
   } else if (f.view === 'add') {
     body = `<div class="toolbar"><input id="bkSearchQ" type="search" placeholder="Search Hardcover for a title or author…" value="${esc(HCS.sq)}" style="flex:1;min-width:200px"><button class="btn primary" data-act="bkSearch">Search</button></div>
       ${HCS.searching ? '<p class="muted">Searching…</p>' : HCS.res ? (HCS.res.length ? grid(HCS.res) : '<p class="muted">No books found.</p>') : '<p class="muted small">Find any book, then add it to Want to read or Reading. It is saved to your Hardcover account.</p>'}`;
   } else if (f.view === 'read') {
-    const l = L.filter(b => b.st === 3 && hit(b)).sort((a, b) => cmpStr(b.fin || b.added, a.fin || a.added));
-    const by = {}; l.forEach(b => { const y = (b.fin || '').slice(0, 4) || 'No date'; (by[y] ||= []).push(b); });
-    body = Object.keys(by).sort((a, b) => cmpStr(b, a)).map(y => `<h4 class="bk-year">${y === 'No date' ? 'Date not recorded' : 'Read in ' + y} <span class="muted">${by[y].length}</span></h4>${grid(by[y])}`).join('') || '<p class="muted">Nothing here yet.</p>';
+    const key = b => b.fin || b.added || '';
+    const l = L.filter(b => b.st === 3 && hit(b)).sort((a, b) => cmpStr(key(b), key(a)) || cmpStr(a.title, b.title));
+    const by = new Map(); l.forEach(b => { const y = key(b).slice(0, 4) || 'Undated'; if (!by.has(y)) by.set(y, []); by.get(y).push(b); });
+    const nod = l.filter(b => !b.fin).length;
+    body = (nod ? `<p class="small muted" style="margin-top:0">Newest first. ${nod} book${nod > 1 ? 's have' : ' has'} no finish date (Goodreads didn't have one), so ${nod > 1 ? 'they sort' : 'it sorts'} by the date added. Click <b>Rate</b> / <b>Edit</b> on a book to add the date.</p>` : '') +
+      ([...by.entries()].map(([y, bs]) => `<h4 class="bk-year">${y} <span class="muted">${bs.length}</span></h4>${grid(bs)}`).join('') || '<p class="muted">Nothing here yet.</p>');
   } else {
-    const st = { reading: [2, 4], want: [1], dnf: [5] }[f.view] || [2, 4];
-    body = grid(L.filter(b => st.includes(b.st) && hit(b)).sort((a, b) => cmpStr(b.started || b.added, a.started || a.added)));
+    const st = { reading: [2, 4], want: [1], dnf: [5] }[f.view] || [2, 4], key = b => f.view === 'reading' ? (b.upd || b.started || b.added) : b.added;
+    body = (f.view === 'reading' ? '<p class="small muted" style="margin-top:0">Most recently updated first. Use <b>Page…</b> to log where you are; it saves to Hardcover.</p>' : '') + grid(L.filter(b => st.includes(b.st) && hit(b)).sort((a, b) => cmpStr(key(b), key(a))));
   }
   const yr = String(new Date().getFullYear()), readYr = L.filter(b => b.st === 3 && (b.fin || '').startsWith(yr)).length;
-  return `<div class="home"><div class="card">
-    <div class="toolbar" style="margin-top:0"><div class="chips">${chip('reading', '📖 Reading', cnt([2, 4]))}${chip('want', 'Want to read', cnt([1]))}${chip('read', 'Read', cnt([3]))}${cnt([5]) ? chip('dnf', 'Did not finish', cnt([5])) : ''}${chip('recs', '✨ For you', HCR ? HCR.items.filter(b => !hcHave(b.bid)).length : null)}${chip('add', '＋ Add a book')}</div>
+  return `<div class="home3"><div class="card">
+    <div class="toolbar" style="margin-top:0"><div class="chips">${chip('reading', '📖 Reading', cnt([2, 4]))}${chip('want', 'Want to read', cnt([1]))}${chip('read', 'Read', cnt([3]))}${cnt([5]) ? chip('dnf', 'Did not finish', cnt([5])) : ''}${chip('recs', '✨ For you', HCR ? bkRecList().length : null)}${chip('add', '＋ Add a book')}</div>
     <span class="spacer"></span>${f.view !== 'add' ? `<input type="search" data-input="bkQ" id="bkQ" placeholder="Filter…" value="${esc(f.q)}" style="width:150px">` : ''}</div>
     <p class="small muted" style="margin:0 0 10px">${readYr} read in ${yr} · from Hardcover${HCL.me && HCL.me.username ? ` (<a href="https://hardcover.app/@${encodeURIComponent(HCL.me.username)}" target="_blank" rel="noopener">@${esc(HCL.me.username)}</a>)` : ''}, updated ${ago(new Date(HCL.at).getTime())} <button class="btn sm ghost" data-act="bkRefresh">${HCS.busy ? 'Updating…' : '↻ Refresh'}</button>${HCS.err ? ` <span style="color:var(--danger)">${esc(HCS.err)}</span>` : ''}</p>
     ${body}</div></div>`;
@@ -3180,17 +3246,22 @@ function hcAccountCard() {
 }
 Object.assign(actions, {
   hcConnect: () => hcConnect(),
-  hcDisconnect: () => { if (!confirm('Disconnect Hardcover? Your books stay on Hardcover; this app just stops showing them.')) return; hcSetTok(null); HCL = null; HCR = null; try { localStorage.removeItem('mt-hc-lib'); localStorage.removeItem('mt-hc-recs'); } catch { } render(); },
+  hcDisconnect: () => { if (!confirm('Disconnect Hardcover? Your books stay on Hardcover; this app just stops showing them.')) return; hcSetTok(null); HCL = null; HCR = null; HCS.err = ''; try { localStorage.removeItem('mt-hc-lib'); localStorage.removeItem('mt-hc-recs'); } catch { } render(); },
   bkView: d => { ui.bk.view = d.v; saveUi(); render(); if (d.v === 'recs') hcRecs(false); if (d.v === 'add') setTimeout(() => { const i = $('#bkSearchQ'); if (i) i.focus(); }, 0); },
   bkRefresh: () => hcLoad(true),
   bkRecs: () => hcRecs(true),
   bkSearch: () => { const i = $('#bkSearchQ'); if (i) hcSearch(i.value); },
   bkSet: d => hcSetStatus(+d.id, +d.v),
   bkOpen: d => bkOpen(+d.id),
+  bkPage: d => bkPageDlg(+d.id),
+  bkHide: d => { const b = bkFind(+d.id); mutate(() => { bkHidden().push(+d.id); }, `Hid “${b ? b.title : 'book'}” from your picks`); },
+  bkUnhide: () => mutate(() => { db.sync.bkHide = []; }, 'Hidden picks are back'),
 });
 Object.assign(dlgActions, {
   bkSet: b => { closeDialog(); hcSetStatus(+b.dataset.id, +b.dataset.v); },
   bkRemove: b => { closeDialog(); hcRemove(+b.dataset.id); },
+  bkPage: b => { closeDialog(); bkPageDlg(+b.dataset.id); },
+  bkStar: b => { const box = b.closest('.bk-stars'), inp = box.querySelector('input'), n = +b.dataset.n, v = +inp.value || 0; inp.value = !n ? '' : v === n ? n - 0.5 : n; paintStars(box); },
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target && e.target.id === 'bkSearchQ') { e.preventDefault(); hcSearch(e.target.value); } });
 function hcAfterStart() {
@@ -3198,6 +3269,7 @@ function hcAfterStart() {
   else if (hcOn()) setTimeout(() => { hcLoad(false).then(() => hcRecs(false)); }, 8000);
 }
 
+Object.assign(actions, { hwk: d => { ui.hwk = Math.max(-3, Math.min(0, (+ui.hwk || 0) + (+d.v || 0))); render(); } });
 // global search
 const gq = $('#gq'), gres = $('#gres');
 gq.addEventListener('input', () => {
