@@ -3354,7 +3354,40 @@ if (!(last.length >= 3 && normName(m.title).includes(last)) && !(my && sy && Mat
     const k = dupKey([m.id, hit.s.id]); if (dupIgn().includes(k)) return;
     out.push({ kind: 'ms', key: k, m, c: hit.c, s: hit.s });
   });
+  // the same special listed twice under one comedian
+  db.comedians.forEach(c => {
+    const g = {};
+    (c.specials || []).forEach(sp => {
+      const n = normName(sp.title); if (n.length >= 2) (g['n' + n] ||= []).push(sp);
+      if (sp.tmdb && sp.tmdb.id) (g['t' + sp.tmdb.id] ||= []).push(sp);
+    });
+    Object.values(g).forEach(list => {
+      const ids = [...new Set(list.map(x => x.id))]; if (ids.length < 2) return;
+      const L = ids.map(id => c.specials.find(x => x.id === id));
+      const yrs = L.map(x => +String(x.releaseDate || '').slice(0, 4)).filter(Boolean), tm = new Set(L.map(x => x.tmdb && x.tmdb.id).filter(Boolean));
+      if ((yrs.length > 1 && Math.max(...yrs) - Math.min(...yrs) > 1) || tm.size > 1) return;
+      const k = dupKey(ids); if (seen.has(k) || dupIgn().includes(k)) return; seen.add(k);
+      out.push({ kind: 'ss', key: k, c, specials: L });
+    });
+  });
   return out;
+}
+const spRich = s => (s.status === 'done' ? 4 : 0) + (s.rating ? 3 : 0) + (s.watchedDate ? 2 : 0) + (s.tmdb && s.tmdb.sure !== false ? 1 : 0) + (s.info ? 1 : 0) + (s.releaseDate ? 1 : 0) + (s.notes ? 1 : 0) + (s.link ? 1 : 0);
+const SP_RANK = { done: 4, in_progress: 3, to_watch: 2, upcoming: 1 };
+function mergeSpecials(c, list) {
+  const keep = list.slice().sort((a, b) => spRich(b) - spRich(a))[0], rest = list.filter(x => x !== keep), mv = tkMv();
+  rest.forEach(o => {
+    if ((SP_RANK[o.status] || 0) > (SP_RANK[keep.status] || 0)) keep.status = o.status;
+    ['watchedDate', 'rating', 'releaseDate', 'link', 'runtimeMin', 'tmdb', 'info'].forEach(f => { if (!keep[f] && o[f]) keep[f] = o[f]; });
+    if (o.audio) keep.audio = true;
+    if ((o.progressSec || 0) > (keep.progressSec || 0)) keep.progressSec = o.progressSec;
+    if (o.notes && !String(keep.notes || '').includes(o.notes)) keep.notes = [keep.notes, o.notes].filter(Boolean).join(' · ');
+    if (mv.spSnap[o.id] && !mv.spSnap[keep.id]) mv.spSnap[keep.id] = mv.spSnap[o.id];
+    delete mv.spSnap[o.id];
+  });
+  keep.updatedAt = nowIso(); c.updatedAt = nowIso();
+  const gone = new Set(rest.map(x => x.id)); c.specials = c.specials.filter(x => !gone.has(x.id));
+  return keep;
 }
 const mvDesc = m => [m.status === 'watched' ? `watched${m.watchedDate ? ' ' + fmtDate(m.watchedDate) : ' (no date)'}` : 'watchlist', m.grade ? m.grade + '★' : '', dupYear(m), m.notes ? '“' + m.notes.slice(0, 40) + '”' : ''].filter(Boolean).join(' · ');
 const spDesc = s => [s.status === 'done' ? `watched${s.watchedDate ? ' ' + fmtDate(s.watchedDate) : ' (no date)'}` : s.status.replace('_', ' '), s.rating ? RATINGS[s.rating] : ''].filter(Boolean).join(' · ');
@@ -3378,16 +3411,19 @@ function mergeMovies(list) {
 function dupCardHtml() {
   const L = findDupes(), nIgn = dupIgn().length;
   if (!L.length && !nIgn) return '';
-  const row = d => d.kind === 'mm'
+const row = d => d.kind === 'ss'
+  ? `<div class="upd-line"><span class="grow small"><span class="kind k-comedy">Comedy ×${d.specials.length}</span> <b>${esc(d.c.name)}: “${esc(d.specials[0].title)}”</b>${d.specials.map((x, i) => `<br><span class="muted">${String.fromCharCode(65 + i)}: ${esc([spDesc(x), x.releaseDate ? String(x.releaseDate).slice(0, 4) : 'no year', x.notes ? '“' + x.notes.slice(0, 40) + '”' : ''].filter(Boolean).join(' · '))}</span>`).join('')}</span><button class="btn sm primary" data-act="dupMergeSp" data-v="${esc(d.key)}" title="Keep one copy with the rating, watch date and notes from all of them">Merge</button><button class="btn sm ghost" data-act="dupIgnore" data-v="${esc(d.key)}">Not duplicates</button></div>`
+  : d.kind === 'mm'
     ? `<div class="upd-line"><span class="grow small"><span class="kind k-movie">Movie ×${d.movies.length}</span> <b>${esc(d.movies[0].title)}</b>${d.movies.map((m, i) => `<br><span class="muted">${String.fromCharCode(65 + i)}: ${esc(mvDesc(m))}</span>`).join('')}</span><button class="btn sm primary" data-act="dupMerge" data-v="${esc(d.key)}" title="Keep one copy with the rating, watch date and notes from all of them">Merge</button><button class="btn sm ghost" data-act="dupIgnore" data-v="${esc(d.key)}">Not duplicates</button></div>`
     : `<div class="upd-line"><span class="grow small"><span class="kind k-movie">Movie</span> + <span class="kind k-comedy">Comedy</span> <b>${esc(d.m.title)}</b><br><span class="muted">Movie: ${esc(mvDesc(d.m))}</span><br><span class="muted">${esc(d.c.name)}: “${esc(d.s.title)}”: ${esc(spDesc(d.s))}</span></span><button class="btn sm primary" data-act="dupToSpecial" data-v="${esc(d.key)}" title="Keep it as the comedy special, with the movie's watch date and rating filled in">Merge into Comedy</button><button class="btn sm ghost" data-act="dupIgnore" data-v="${esc(d.key)}">Not duplicates</button></div>`;
   return `<div class="card"><h3>Possible duplicates <span class="sub">${L.length}</span></h3>
-    <p class="small muted" style="margin-top:0">The same movie twice, or a movie that's also one of your comedy specials (usually from a Trakt sync). Merging keeps one copy with the watch date, rating and notes combined. Nothing is removed from Trakt.${nIgn ? ` <button class="btn sm ghost" data-act="dupUnignore">Show ${nIgn} marked “not duplicates”</button>` : ''}</p>
+    <p class="small muted" style="margin-top:0">The same movie or comedy special listed twice, or a movie that's also one of your comedy specials (usually from a Trakt sync). Merging keeps one copy with the watch date, rating and notes combined. Nothing is removed from Trakt.${nIgn ? ` <button class="btn sm ghost" data-act="dupUnignore">Show ${nIgn} marked “not duplicates”</button>` : ''}</p>
     ${L.length ? L.map(row).join('') : '<div class="empty">No duplicates found.</div>'}</div>`;
 }
 Object.assign(actions, {
   dupMerge: d => { const g = findDupes().find(x => x.key === d.v); if (!g) return; let k; mutate(() => { k = mergeMovies(g.movies); }, `Merged ${g.movies.length} copies of “${g.movies[0].title}”`); },
   dupToSpecial: d => { const g = findDupes().find(x => x.key === d.v); if (!g) return; mutate(() => { moveMovieToSpecial(g.m, g.c, g.s, g.s.title); }, `Merged “${g.m.title}” into ${g.c.name}'s specials`); },
+  dupMergeSp: d => { const g = findDupes().find(x => x.key === d.v && x.kind === 'ss'); if (!g) return; mutate(() => { mergeSpecials(g.c, g.specials); }, `Merged ${g.specials.length} copies of “${g.specials[0].title}”`); },
   dupIgnore: d => mutate(() => { dupIgn().push(d.v); }, 'Marked as not duplicates'),
   dupUnignore: () => mutate(() => { db.sync.dupIgn = []; }, 'Showing all possible duplicates again'),
 });
