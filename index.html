@@ -202,6 +202,7 @@ td.plus .btn.sm{padding:2px 9px;min-height:26px}
 .sp.good{background:var(--good-bg);color:var(--good)}
 .sp.okay{background:var(--okay-bg);color:var(--okay)}
 .sp.bad{background:var(--bad-bg);color:var(--bad)}
+.sp.unr{background:var(--panel2);color:var(--ink);border:1px solid var(--line)}
 .sp.todo{border:1px dashed var(--muted);color:var(--muted);background:none}
 .sp.prog{border:1px solid var(--accent);color:var(--accent);background:var(--accent-soft)}
 .sp a{text-decoration:none;opacity:.8}
@@ -218,6 +219,7 @@ td.plus .btn.sm{padding:2px 9px;min-height:26px}
 .spc.good .pimg{border-color:var(--good)}.spc.good .t{color:var(--good)}
 .spc.okay .pimg{border-color:var(--okay)}.spc.okay .t{color:var(--okay)}
 .spc.bad .pimg{border-color:var(--bad)}.spc.bad .t{color:var(--bad)}
+.spc.unr .pimg{border-color:var(--muted)}
 .spc.prog .pimg{border-color:var(--accent)}
 .spc.todo .pimg{border:2px dashed var(--muted);opacity:.85}
 .spc.soon .pimg{border:2px dotted var(--upcoming)}
@@ -253,6 +255,7 @@ dialog h2{margin:0 0 14px;font-size:17px}
 .seg label:has(input:checked){background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .seg label.good:has(input:checked){background:var(--good-bg);color:var(--good);border-color:var(--good)}
 .seg label.okay:has(input:checked){background:var(--okay-bg);color:var(--okay);border-color:var(--okay)}
+.seg label.unr:has(input:checked){background:var(--panel2);color:var(--ink);border-color:var(--muted)}
 .seg label.bad:has(input:checked){background:var(--bad-bg);color:var(--bad);border-color:var(--bad)}
 .dlg-acts{display:flex;gap:8px;margin-top:16px;align-items:center}
 .dlg-acts .spacer{flex:1}
@@ -463,6 +466,8 @@ function nearDate(month, day) {
   return isoDay(d);
 }function loadSeed() { try { const d = JSON.parse($('#seed').textContent); if (validData(d)) return migrate(d); } catch { } return migrate({ shows: [], movies: [], comedians: [] }); }
 const nextMovieOrder = () => db.movies.reduce((m, x) => Math.max(m, x.order || 0), 0) + 1;
+const VARIOUS = 'Various / compilations';
+const variousGroup = () => { let c = db.comedians.find(x => x.various); if (!c) { c = { id: uid(), name: VARIOUS, various: true, order: null, notes: 'Compilations, best-of lists and other comedy that isn’t one comedian’s special.', specials: [], tmdb: { skip: true }, createdAt: nowIso(), updatedAt: nowIso() }; db.comedians.push(c); } return c; };
 const nextComedianOrder = () => db.comedians.reduce((m, x) => Math.max(m, x.order || 0), 0) + 1;
 const findShow = id => db.shows.find(s => s.id === id);
 const findMovie = id => db.movies.find(s => s.id === id);
@@ -1293,7 +1298,7 @@ function applyComedianScan(c, r) {
 const cmsProgHtml = () => CMS.running ? `Matching your specials on TMDB… ${CMS.done} of ${CMS.total} comedians<div class="pbar"><span style="width:${CMS.total ? CMS.done / CMS.total * 100 : 0}%"></span></div>` : '';
 async function scanComedians(manual) {
   if (CMS.running || !tmdbKey()) return;
-  const list = db.comedians.slice(); if (!list.length) return;
+  const list = db.comedians.filter(c => !c.various); if (!list.length) return;
   Object.assign(CMS, { running: true, done: 0, total: list.length }); render();
   let buf = [], keyBad = false;
   const flush = () => { if (!buf.length) return; const b = buf; buf = []; mutate(() => b.forEach(([id, r]) => { const c = findComedian(id); if (c) applyComedianScan(c, r); }), null); };
@@ -1730,6 +1735,7 @@ function spMatches(s, view) {
   if (view === 'to_watch') return s.status === 'to_watch';
   if (view === 'upcoming') return s.status === 'upcoming';
   if (view === 'audio') return s.audio;
+  if (view === 'unrated') return s.status === 'done' && !s.rating;
   if (RATINGS[view]) return s.status === 'done' && s.rating === view;
   return true;
 }
@@ -1754,8 +1760,8 @@ function renderComedy() {
     best: (a, b) => cmScore(b[0]) - cmScore(a[0]) || b[0].specials.filter(x => x.rating === 'good').length - a[0].specials.filter(x => x.rating === 'good').length || cmpStr(a[0].name, b[0].name),
     most: (a, b) => b[0].specials.length - a[0].specials.length || cmpStr(a[0].name, b[0].name),
   }[f.sort] || (() => 0);
-  list.sort(by);
-  const views = [['all', 'All', all.length], ['in_progress', 'In progress', cnt('in_progress')], ['to_watch', 'To watch', cnt('to_watch')], ['upcoming', '📅 Coming soon', cnt('upcoming')], ['good', 'Good', cnt('good')], ['okay', 'Okay', cnt('okay')], ['bad', 'Not good', cnt('bad')], ['audio', '🎧 Audio', cnt('audio')]];
+  list.sort(by); list.sort((a, b) => !!a[0].various - !!b[0].various);
+  const views = [['all', 'All', all.length], ['in_progress', 'In progress', cnt('in_progress')], ['to_watch', 'To watch', cnt('to_watch')], ['upcoming', '📅 Coming soon', cnt('upcoming')], ['good', 'Good', cnt('good')], ['okay', 'Okay', cnt('okay')], ['bad', 'Not good', cnt('bad')], ['unrated', 'Not rated', cnt('unrated')], ['audio', '🎧 Audio', cnt('audio')]];
   const prog = inProgressSpecials();
   return `<div class="toolbar">
       <div class="chips">${views.map(([v, l, n]) => `<button class="chip ${f.view === v ? 'on' : ''}" data-act="cmView" data-v="${v}">${l}<span class="n">${n}</span></button>`).join('')}</div>
@@ -1769,10 +1775,10 @@ function renderComedy() {
     ${f.view === 'all' && !q ? spRecsHtml() : ''}
     ${prog.length && (f.view === 'all' || f.view === 'in_progress') && !q ? (f.view === 'in_progress' ? `<div class="card"><h3>In progress <span class="sub">${prog.length}</span></h3>${progHtml(prog)}</div>` : foldCard('cmProg', 'In progress', String(prog.length), progHtml(prog))) : ''}
     <div class="card">
-      <div class="legend" style="margin:0 0 6px"><span><i style="background:var(--good-bg);outline:1px solid var(--good)"></i>Good</span><span><i style="background:var(--okay-bg);outline:1px solid var(--okay)"></i>Okay</span><span><i style="background:var(--bad-bg);outline:1px solid var(--bad)"></i>Not good</span><span><i style="outline:1px dashed var(--muted)"></i>Not seen yet</span><span><i style="background:var(--accent-soft);outline:1px solid var(--accent)"></i>In progress</span><span>📅 Coming soon</span><span>🎧 Listened (audio)</span><span>🔗 Has link</span><span class="muted">#&nbsp;= order you first watched them</span></div>
+      <div class="legend" style="margin:0 0 6px"><span><i style="background:var(--good-bg);outline:1px solid var(--good)"></i>Good</span><span><i style="background:var(--okay-bg);outline:1px solid var(--okay)"></i>Okay</span><span><i style="background:var(--bad-bg);outline:1px solid var(--bad)"></i>Not good</span><span><i style="background:var(--panel2);outline:1px solid var(--muted)"></i>Watched, not rated</span><span><i style="outline:1px dashed var(--muted)"></i>Not seen yet</span><span><i style="background:var(--accent-soft);outline:1px solid var(--accent)"></i>In progress</span><span>📅 Coming soon</span><span>🎧 Listened (audio)</span><span>🔗 Has link</span><span class="muted">#&nbsp;= order you first watched them</span></div>
       ${list.length ? list.map(([c, sps]) => {
         const g = c.specials.filter(s => s.status === 'done' && s.rating === 'good').length, o = c.specials.filter(s => s.status === 'done' && s.rating === 'okay').length, b = c.specials.filter(s => s.status === 'done' && s.rating === 'bad').length, lw = lastWatched(c);
-        return `<div class="cm-row"><div class="cm-head"><span class="ord">#${c.order ?? '?'}</span><b>${esc(c.name)}</b>
+        return `<div class="cm-row"><div class="cm-head"><span class="ord">${c.various ? '' : '#' + (c.order ?? '?')}</span><b>${esc(c.name)}</b>
           <span class="dots">${g ? `<span><i class="dot" style="background:var(--good)"></i>${g}</span>` : ''}${o ? `<span><i class="dot" style="background:var(--okay)"></i>${o}</span>` : ''}${b ? `<span><i class="dot" style="background:var(--bad)"></i>${b}</span>` : ''}</span>
           ${lw ? `<span class="muted small">last watched ${fmtDate(lw)}</span>` : ''}${c.notes ? `<span class="muted small" title="${esc(c.notes)}">📝</span>` : ''}
           <span class="acts">${spOlder(c).length ? `<button class="btn sm ghost" data-act="cmFound" data-id="${c.id}" title="Specials TMDB lists for ${esc(c.name)} that aren't in your list">+${spOlder(c).length} on TMDB</button>` : ''}<button class="btn sm" data-act="addSpecial" data-id="${c.id}">+ Special</button><button class="btn sm ghost" data-act="editComedian" data-id="${c.id}">Edit</button></span></div>
@@ -1781,16 +1787,16 @@ function renderComedy() {
     </div>`;
 }
 function spCard(s) {
-  const cls = s.status === 'in_progress' ? 'prog' : s.status === 'done' ? (s.rating || 'okay') : s.status === 'upcoming' ? 'soon' : 'todo';
-  const tip = [s.title, s.status === 'done' ? (RATINGS[s.rating] || 'Finished') : s.status === 'in_progress' ? 'In progress at ' + fmtTime(s.progressSec) : s.status === 'upcoming' ? 'Coming ' + (s.releaseDate ? fmtDate(s.releaseDate) : 'soon (date TBA)') : 'Not seen yet', s.audio ? 'Audio' : '', s.runtimeMin ? fmtRuntime(s.runtimeMin) : '', s.watchedDate ? 'Watched ' + fmtDate(s.watchedDate) : '', s.notes].filter(Boolean).join(' · ');
+  const cls = s.status === 'in_progress' ? 'prog' : s.status === 'done' ? (s.rating || 'unr') : s.status === 'upcoming' ? 'soon' : 'todo';
+  const tip = [s.title, s.status === 'done' ? (RATINGS[s.rating] || 'Watched · not rated') : s.status === 'in_progress' ? 'In progress at ' + fmtTime(s.progressSec) : s.status === 'upcoming' ? 'Coming ' + (s.releaseDate ? fmtDate(s.releaseDate) : 'soon (date TBA)') : 'Not seen yet', s.audio ? 'Audio' : '', s.runtimeMin ? fmtRuntime(s.runtimeMin) : '', s.watchedDate ? 'Watched ' + fmtDate(s.watchedDate) : '', s.notes].filter(Boolean).join(' · ');
   const pct = s.status === 'in_progress' && s.runtimeMin ? Math.min(100, s.progressSec / (s.runtimeMin * 60) * 100) : 0;
   const sub = s.status === 'upcoming' ? (s.releaseDate ? fmtDate(s.releaseDate) : 'Date TBA') : s.status === 'in_progress' ? 'At ' + fmtTime(s.progressSec) : (s.info && s.info.year) || (s.releaseDate || '').slice(0, 4);
   return `<span class="spc ${cls}" data-act="editSpecial" data-id="${s.id}" title="${esc(tip)}"><span class="pimg">${s.info && s.info.poster ? `<img src="${TMDB_IMG}w154${esc(s.info.poster)}" alt="" loading="lazy">` : `<span class="ph">${esc(s.title)}</span>`}${s.audio ? '<span class="tag">🎧</span>' : ''}${s.status === 'upcoming' ? '<span class="tag">📅</span>' : ''}${pct ? `<span class="pb"><i style="width:${pct}%"></i></span>` : ''}</span><span class="t">${esc(s.title)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</span>`;
 }
 function spChip(s) {
-  const cls = s.status === 'in_progress' ? 'prog' : s.status === 'done' ? (s.rating || 'okay') : s.status === 'upcoming' ? 'soon' : 'todo';
+  const cls = s.status === 'in_progress' ? 'prog' : s.status === 'done' ? (s.rating || 'unr') : s.status === 'upcoming' ? 'soon' : 'todo';
   const url = s.status === 'in_progress' ? resumeUrl(s.link, s.progressSec) : safeUrl(s.link);
-  const tip = [s.title, s.status === 'done' ? (RATINGS[s.rating] || 'Finished') : s.status === 'in_progress' ? 'In progress at ' + fmtTime(s.progressSec) : s.status === 'upcoming' ? 'Coming ' + (s.releaseDate ? fmtDate(s.releaseDate) : 'soon (date TBA)') : 'Not seen yet', s.audio ? 'Audio' : '', s.watchedDate ? 'Watched ' + fmtDate(s.watchedDate) : '', s.notes].filter(Boolean).join(' · ');
+  const tip = [s.title, s.status === 'done' ? (RATINGS[s.rating] || 'Watched · not rated') : s.status === 'in_progress' ? 'In progress at ' + fmtTime(s.progressSec) : s.status === 'upcoming' ? 'Coming ' + (s.releaseDate ? fmtDate(s.releaseDate) : 'soon (date TBA)') : 'Not seen yet', s.audio ? 'Audio' : '', s.watchedDate ? 'Watched ' + fmtDate(s.watchedDate) : '', s.notes].filter(Boolean).join(' · ');
   return `<span class="sp ${cls}" data-act="editSpecial" data-id="${s.id}" title="${esc(tip)}">${s.status === 'upcoming' ? '📅' : ''}${s.audio ? '🎧' : ''}<span class="t">${esc(s.title)}</span>${s.status === 'upcoming' ? `<small>${s.releaseDate ? fmtDate(s.releaseDate).replace(/, \d{4}$/, '') : 'TBA'}</small>` : ''}${s.status === 'in_progress' ? `<small>${fmtTime(s.progressSec)}</small>` : ''}${url ? `<a href="${esc(url)}" target="_blank" rel="noopener" data-stop="1" title="Open link">🔗</a>` : ''}</span>`;
 }
 
@@ -2081,14 +2087,14 @@ dlgActions.delComedian = b => { const c = findComedian(b.dataset.id); if (!confi
 
 function specialDialog(c, s, focus, preset) {
   const isNew = !s; s = s || { title: '', status: 'to_watch', rating: null, audio: false, link: '', progressSec: 0, runtimeMin: null, watchedDate: null, notes: '', ...(preset || {}) };
-  const cur = s.status === 'done' ? (s.rating || 'okay') : s.status;
+  const cur = s.status === 'done' ? (s.rating || 'watched') : s.status;
   openDialog(`<h2>${isNew ? 'Add special' : 'Edit special'} <span class="muted" style="font-weight:400">· ${esc(c.name)}</span></h2>
     ${specialInfoHtml(s)}
     ${field('Special title', `<input type="text" name="title" required value="${esc(s.title)}" ${focus ? '' : 'autofocus'}>`)}
-    ${field('Status / rating', `<div class="seg"><label><input type="radio" name="status" value="upcoming" ${cur === 'upcoming' ? 'checked' : ''}><span>📅 Coming soon</span></label><label><input type="radio" name="status" value="to_watch" ${cur === 'to_watch' ? 'checked' : ''}><span>Not seen yet</span></label><label><input type="radio" name="status" value="in_progress" ${cur === 'in_progress' ? 'checked' : ''}><span>In progress</span></label><label class="good"><input type="radio" name="status" value="good" ${cur === 'good' ? 'checked' : ''}><span>Good</span></label><label class="okay"><input type="radio" name="status" value="okay" ${cur === 'okay' ? 'checked' : ''}><span>Okay</span></label><label class="bad"><input type="radio" name="status" value="bad" ${cur === 'bad' ? 'checked' : ''}><span>Not good</span></label></div>`)}
+    ${field('Status / rating', `<div class="seg"><label><input type="radio" name="status" value="upcoming" ${cur === 'upcoming' ? 'checked' : ''}><span>📅 Coming soon</span></label><label><input type="radio" name="status" value="to_watch" ${cur === 'to_watch' ? 'checked' : ''}><span>Not seen yet</span></label><label><input type="radio" name="status" value="in_progress" ${cur === 'in_progress' ? 'checked' : ''}><span>In progress</span></label><label class="good"><input type="radio" name="status" value="good" ${cur === 'good' ? 'checked' : ''}><span>Good</span></label><label class="okay"><input type="radio" name="status" value="okay" ${cur === 'okay' ? 'checked' : ''}><span>Okay</span></label><label class="bad"><input type="radio" name="status" value="bad" ${cur === 'bad' ? 'checked' : ''}><span>Not good</span></label><label class="unr" title="Watched, but it doesn't get a rating (compilations, anniversary shows…)"><input type="radio" name="status" value="watched" ${cur === 'watched' ? 'checked' : ''}><span>Watched · not rated</span></label></div>`)}
     <div data-show-when="upcoming">${field('Release date', `<input type="date" name="releaseDate" value="${esc(s.releaseDate || '')}">`)}</div>
     <div class="frow" data-show-when="in_progress">${field('Current position (mm:ss or minutes)', `<input type="text" name="pos" value="${s.progressSec ? fmtTime(s.progressSec) : ''}" placeholder="e.g. 22:20" ${focus === 'pos' ? 'autofocus' : ''}>`)}${field('Runtime in minutes (optional)', `<input type="number" name="runtimeMin" min="1" value="${s.runtimeMin || ''}">`)}</div>
-    <div data-show-when="good,okay,bad">${field('Date watched', `<input type="date" name="watchedDate" value="${esc(s.watchedDate || (s.status === 'done' ? '' : today()))}">`)}</div>
+    <div data-show-when="good,okay,bad,watched">${field('Date watched', `<input type="date" name="watchedDate" value="${esc(s.watchedDate || (s.status === 'done' ? '' : today()))}">`)}</div>
     <label class="field row"><input type="checkbox" name="audio" ${s.audio ? 'checked' : ''}> 🎧 Listened to it (audio only)</label>
     ${field('Link (YouTube, Netflix, etc.)', `<div style="display:flex;gap:6px"><input type="url" name="link" style="flex:1" value="${esc(s.link)}" placeholder="Paste a link…">${safeUrl(s.link) ? `<a class="btn" href="${esc(resumeUrl(s.link, s.status === 'in_progress' ? s.progressSec : 0))}" target="_blank" rel="noopener">Open ↗</a>` : ''}</div>`)}
     ${field('Notes', `<textarea name="notes">${esc(s.notes)}</textarea>`)}
@@ -2102,11 +2108,12 @@ function specialDialog(c, s, focus, preset) {
         t.title = title; t.audio = !!fd.audio; t.link = fd.link.trim(); t.notes = fd.notes.trim(); t.updatedAt = nowIso();
         if (isNew && preset) { t.tmdb = preset.tmdb || null; t.info = preset.info || null; t.releaseDate = preset.releaseDate || null; t.runtimeMin = preset.runtimeMin || null; c.tmdbFound = (c.tmdbFound || []).filter(x => !t.tmdb || x.id !== t.tmdb.id); }
         if (!isNew && t.title !== title) { t.tmdbTried = null; t.tmdbSkip = false; }
-        t.status = r ? 'done' : fd.status; t.rating = r;
+        const done = !!r || fd.status === 'watched';
+        t.status = done ? 'done' : fd.status; t.rating = r;
         if (t.status === 'upcoming') { t.releaseDate = fd.releaseDate || null; if (t.releaseDate && t.releaseDate <= today()) t.status = 'to_watch'; }
         if (t.status === 'in_progress') { t.progressSec = parseTime(fd.pos); t.runtimeMin = fd.runtimeMin ? +fd.runtimeMin : t.runtimeMin || null; }
         else t.progressSec = 0;
-        t.watchedDate = r ? (fd.watchedDate || (wasDone ? null : today())) : null;
+        t.watchedDate = done ? (fd.watchedDate || (wasDone ? null : today())) : null;
         if (isNew) c.specials.push(t);
         c.updatedAt = nowIso();
       }, isNew ? `Added “${title}”` : `Saved “${title}”`);
@@ -3311,18 +3318,20 @@ function mvToComedyDialog(m) {
   const who = guess ? guess.name : mm ? mm[1] : '';
   openDialog(`<h2>Move “${esc(m.title)}” to Comedy</h2>
     <p class="small muted" style="margin-top:-6px">${m.status === 'watched' ? `Watched${m.watchedDate ? ' ' + fmtDate(m.watchedDate) : ''}` : 'On your watchlist'}${m.grade ? ' · your rating ' + esc(m.grade) + '★' : ''}. These move with it. It stays watched on Trakt and won't be added back as a movie.</p>
-    ${field('Comedian', `<input type="text" name="comedian" list="cmlist3" required autofocus value="${esc(who)}"><datalist id="cmlist3">${db.comedians.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist>`)}
+    ${field('Comedian', `<input type="text" name="comedian" list="cmlist3" required autofocus value="${esc(who)}"><datalist id="cmlist3"><option value="${VARIOUS}">${db.comedians.filter(c => !c.various).map(c => `<option value="${esc(c.name)}">`).join('')}</datalist>`)}
     ${field('Special title', `<input type="text" name="title" required value="${esc(title)}">`)}
-    <p class="small muted">Star ratings become Good (4★+), Okay (2.5–3.5★) or Not good. If the comedian already has this special, the two are combined.</p>
+    <p class="small muted">Star ratings become Good (4★+), Okay (2.5–3.5★) or Not good; with no stars it comes over as “Watched · not rated”. For compilations or best-of lists with no single comedian, pick “${VARIOUS}”. If the comedian already has this special, the two are combined.</p>
     <div class="dlg-acts"><span class="spacer"></span><button class="btn" type="button" data-dlg="cancel">Cancel</button><button class="btn primary" value="save">Move to Comedy</button></div>`,
     fd => {
       const name = String(fd.comedian || '').trim(), t = String(fd.title || '').trim(); if (!name || !t) return false;
-      let c = db.comedians.find(y => y.name.toLowerCase() === name.toLowerCase());
-      if (!c && !confirm(`${name} isn't on your comedy list yet. Add them as #${nextComedianOrder()}?`)) return false;
+      const various = name.toLowerCase() === VARIOUS.toLowerCase() || /^various\b/i.test(name);
+      let c = various ? db.comedians.find(y => y.various) : db.comedians.find(y => y.name.toLowerCase() === name.toLowerCase());
+      if (!c && !various && !confirm(`${name} isn't on your comedy list yet. Add them as #${nextComedianOrder()}?`)) return false;
       mutate(() => {
+        if (!c && various) c = variousGroup();
         if (!c) { c = { id: uid(), name, order: nextComedianOrder(), notes: '', specials: [], createdAt: nowIso(), updatedAt: nowIso() }; db.comedians.push(c); }
         moveMovieToSpecial(m, c, c.specials.find(y => normName(y.title) === normName(t)), t);
-      }, `Moved “${m.title}” to ${name}'s specials`);
+      }, `Moved “${m.title}” to ${c.various ? VARIOUS : name + "'s specials"}`);
     });
 }
 /* ---- duplicates: the same movie twice, or a movie that's also one of your comedy specials ---- */
