@@ -3047,44 +3047,50 @@ async function hcLoad(force) {
   } catch (e) { HCS.err = e.message; console.warn('hardcover', e); }
   HCS.busy = false; if (ui.tab === 'books' || ui.tab === 'data') render();
 }
-/* what you like: authors and genres, weighted by your stars (unrated reads count a little) */
+/* what you like: authors and genres, learned from your stars.
+   4–5★ pull toward an author/genre, 1–2★ push away, unrated reads count a little, did-not-finish counts against. */
 function hcTaste() {
   const au = {}, ge = {};
+  let gTot = 0;
   hcLib().forEach(b => {
-    const w = b.rating ? Math.max(0, b.rating - 2.5) : b.st === 3 ? 0.6 : b.st === 2 ? 0.8 : b.st === 1 ? 0.3 : 0;
+    const w = b.rating ? b.rating - 3 : b.st === 3 ? 0.4 : b.st === 2 ? 0.5 : b.st === 1 ? 0.3 : b.st === 5 ? -1 : 0;
     if (!w) return;
-    (b.aids || []).forEach((id, i) => { const k = id; (au[k] ||= { id, name: b.authors[i], w: 0, n: 0 }).w += w; au[k].n++; });
-    b.genres.forEach(g => { ge[g] = (ge[g] || 0) + w; });
+    (b.aids || []).slice(0, 1).forEach(id => { (au[id] ||= { id, name: b.authors[0], w: 0, n: 0 }).w += w; au[id].n++; });
+    b.genres.forEach(g => { ge[g] = (ge[g] || 0) + w; if (w > 0) gTot += w; });
   });
-  return { authors: Object.values(au).sort((a, b) => b.w - a.w), genres: Object.entries(ge).sort((a, b) => b[1] - a[1]) };
+  const share = Object.fromEntries(Object.entries(ge).map(([g, w]) => [g, w / (gTot || 1)]));
+  return { authors: Object.values(au).sort((a, b) => b.w - a.w), genres: Object.entries(ge).filter(([, w]) => w > 0).sort((a, b) => b[1] - a[1]), share, aw: Object.fromEntries(Object.values(au).map(a => [a.id, a.w])) };
 }
 async function hcRecs(force) {
   if (HCS.recBusy || !hcOn() || !HCL) return;
-  if (!force && HCR && Date.now() - new Date(HCR.at) < 24 * 3600e3) return;
+  if (!force && HCR && HCR.v === 2 && Date.now() - new Date(HCR.at) < 24 * 3600e3) return;
   HCS.recBusy = true; if (ui.tab === 'books') render();
-  const T = hcTaste(), aids = T.authors.slice(0, 20).map(a => a.id), gs = T.genres.slice(0, 6).map(g => g[0]);
-  const aw = Object.fromEntries(T.authors.map(a => [a.id, a.w])), gw = Object.fromEntries(T.genres);
-  const since = isoDay(new Date(Date.now() - 2 * 365 * 864e5)), out = {}, notes = [];
-  const add = (list, why) => list.map(hcBook).forEach(b => {
-    if (hcHave(b.bid) || /\b(box(ed)? set|collection|omnibus|books? \d+\s*[-–]\s*\d+)\b/i.test(b.title) || /audible|audio ?drama|audiobook|podcast/i.test(b.title + ' ' + b.desc)) return;
-    const a = (b.aids || []).reduce((s, id) => s + (aw[id] || 0), 0), g = b.genres.reduce((s, x) => s + (gw[x] || 0), 0);
-    const fresh = b.date && b.date >= since ? 3 : 0;
-    const score = a * 2 + g * 0.6 + Math.log10(1 + b.readers) + fresh + (b.avg ? (b.avg - 3.5) * 2 : 0);
-    const prev = out[b.bid]; if (!prev || prev.score < score) out[b.bid] = { ...b, score, why: prev && prev.why !== why ? prev.why + ' · ' + why : why, isNew: !!fresh };
+  const T = hcTaste(), Y = new Date().getFullYear();
+  const liked = T.authors.filter(a => a.w > 0.5).slice(0, 25).map(a => a.id), gs = T.genres.slice(0, 8).map(g => g[0]);
+  const ago = y => isoDay(new Date(Date.now() - y * 365 * 864e5)), out = {}, notes = [];
+  const add = (list, why) => (list || []).map(hcBook).forEach(b => {
+    if (hcHave(b.bid) || !b.year || b.year < 1995) return;
+    if (/\b(box(ed)? set|collection|omnibus|books? \d+\s*[-–]\s*\d+|summary of|workbook|study guide)\b/i.test(b.title) || /audible|audio ?drama|audiobook|podcast/i.test(b.title + ' ' + b.desc)) return;
+    const a = (b.aids || []).slice(0, 1).reduce((s, id) => s + (T.aw[id] || 0), 0);
+    if (a < 0) return;                                                   // an author you rated low
+    const g = b.genres.reduce((s, x) => s + (T.share[x] || 0), 0);       // how well it matches your genre mix (negative if it's what you disliked)
+    const age = Y - b.year, recency = age <= 1 ? 5 : age <= 3 ? 3.5 : age <= 6 ? 1.5 : age <= 10 ? 0 : -3;
+    const score = Math.min(3, a) * 1.2 + g * (g < 0 ? 18 : 6) + recency + (b.avg ? (b.avg - 3.8) * 3 : 0) + Math.log10(1 + b.readers) * 0.4;
+    const prev = out[b.bid]; if (!prev || prev.score < score) out[b.bid] = { ...b, score, why, isNew: age <= 1 };
   });
-  try {
-    if (aids.length) {
-      const d = await hc(`query($a: [Int!]) { fresh: books(where: {contributions: {author_id: {_in: $a}}, release_date: {_gte: "${since}"}, pages: {_gt: 40}}, order_by: {release_date: desc}, limit: 40) { ${HC_BOOK} } best: books(where: {contributions: {author_id: {_in: $a}}, users_count: {_gte: 100}, pages: {_gt: 40}}, order_by: {users_count: desc}, limit: 60) { ${HC_BOOK} } }`, { a: aids });
-      add(d.fresh, 'New from an author you like'); add(d.best, 'More from an author you like');
-    }
-  } catch (e) { notes.push('authors: ' + e.message); console.warn('hc recs authors', e); }
-  try {
-    if (gs.length) {
-      const d = await hc(`query($g: [String!]) { books(where: {taggings: {tag: {tag: {_in: $g}}}, users_count: {_gte: 500}, release_year: {_gte: ${new Date().getFullYear() - 10}}, pages: {_gt: 40}}, order_by: {users_count: desc}, limit: 80) { ${HC_BOOK} } }`, { g: gs });
-      add(d.books, 'Popular in genres you read');
-    }
-  } catch (e) { notes.push('genres: ' + e.message); console.warn('hc recs genres', e); }
-  HCR = { at: nowIso(), items: Object.values(out).sort((a, b) => b.score - a.score).slice(0, 60), err: notes.join('; ') };
+  const Q = async (label, q, v) => { try { return await hc(q, v); } catch (e) { notes.push(label + ': ' + e.message); console.warn('hc recs ' + label, e); return {}; } };
+  if (liked.length) {
+    const d = await Q('authors', `query($a: [Int!]) { fresh: books(where: {contributions: {author_id: {_in: $a}}, release_date: {_gte: "${ago(3)}"}, pages: {_gt: 40}}, order_by: {release_date: desc}, limit: 40) { ${HC_BOOK} } best: books(where: {contributions: {author_id: {_in: $a}}, release_year: {_gte: ${Y - 12}}, users_count: {_gte: 100}, pages: {_gt: 40}}, order_by: {users_count: desc}, limit: 40) { ${HC_BOOK} } }`, { a: liked });
+    add(d.fresh, 'New from an author you rate highly'); add(d.best, 'From an author you rate highly');
+  }
+  if (gs.length) {
+    const d = await Q('genres', `query($g: [String!]) { fresh: books(where: {taggings: {tag: {tag: {_in: $g}}}, release_date: {_gte: "${ago(3)}"}, users_count: {_gte: 75}, pages: {_gt: 40}}, order_by: {users_count: desc}, limit: 100) { ${HC_BOOK} } wide: books(where: {taggings: {tag: {tag: {_in: $g}}}, release_year: {_gte: ${Y - 8}}, users_count: {_gte: 800}, pages: {_gt: 40}}, order_by: {users_count: desc}, limit: 80) { ${HC_BOOK} } }`, { g: gs });
+    add(d.fresh, 'Recent and popular in genres you rate highly'); add(d.wide, 'Popular in genres you rate highly');
+  }
+  /* variety: at most 2 picks per author */
+  const per = {}, items = [];
+  Object.values(out).sort((a, b) => b.score - a.score).forEach(b => { const k = b.aids[0] || b.authors[0] || b.bid; if ((per[k] = (per[k] || 0) + 1) <= 2 && items.length < 80) items.push(b); });
+  HCR = { v: 2, at: nowIso(), items, err: notes.join('; '), top: { authors: T.authors.filter(a => a.w > 0).slice(0, 5).map(a => a.name), genres: gs.slice(0, 5) } };
   try { localStorage.setItem('mt-hc-recs', JSON.stringify(HCR)); } catch { }
   HCS.recBusy = false; if (ui.tab === 'books') render();
 }
@@ -3136,7 +3142,7 @@ function bkFinishDlg(bid) {
     <label class="field"><span>Finished on</span><input type="date" name="fin" value="${esc((have && have.fin) || (done ? '' : today()))}" max="${today()}"></label>
     ${done && !have.fin ? '<p class="small muted" style="margin-top:-4px">No finish date was recorded on Goodreads for this one. Add it if you remember.</p>' : ''}
     <div class="dlg-acts"><span class="spacer"></span><button class="btn" type="button" data-dlg="cancel">Cancel</button><button class="btn primary" value="save">Save to Hardcover</button></div>`,
-    fd => { bkFinishSave(bid, +fd.get('rating') || null, fd.get('fin') || ''); });
+    fd => { bkFinishSave(bid, +fd.rating || null, fd.fin || ''); });
   paintStars($('#dlg .bk-stars'));
 }
 async function bkFinishSave(bid, rating, fin) {
@@ -3146,7 +3152,7 @@ async function bkFinishSave(bid, rating, fin) {
     else { const x = await hcMut(`mutation($o: UserBookCreateInput!) { insert_user_book(object: $o) { id error } }`, { o: { book_id: bid, status_id: 3, rating } }, 'insert_user_book'); h = { ...b, ub: x.id, added: today(), rid: null, pg: null, started: '', fin: '' }; HCL.books.push(h); }
     const o = {}; if (fin) o.finished_at = fin; if (h.pages) o.progress_pages = h.pages;
     if (fin || (h.rid && h.pages)) await hcSaveRead(h, o);
-    Object.assign(h, { st: 3, rating, fin: fin || h.fin, upd: today(), pg: h.pages || h.pg });
+    Object.assign(h, { st: 3, rating, fin: fin || h.fin, upd: today(), pg: h.pages || h.pg }); bkTouch(bid, fin || today());
     hcSaveLib(); toast(`“${b.title}” saved on Hardcover: read${rating ? ', ' + bkStars(rating) : ''}${fin ? ', finished ' + fmtDate(fin) : ''}`); render();
   } catch (e) { alert('Hardcover: ' + e.message); }
 }
@@ -3156,17 +3162,19 @@ function bkPageDlg(bid) {
   openDialog(`<h2>Where are you in “${esc(h.title)}”?</h2>
     <label class="field"><span>Page you're on${h.pages ? ` <span class="muted small">of ${h.pages}</span>` : ''}</span><input type="number" name="pg" min="0" ${h.pages ? `max="${h.pages}"` : ''} value="${h.pg || ''}" autofocus></label>
     <div class="dlg-acts"><span class="spacer"></span><button class="btn" type="button" data-dlg="cancel">Cancel</button><button class="btn primary" value="save">Save to Hardcover</button></div>`,
-    fd => { bkPageSave(bid, Math.max(0, parseInt(fd.get('pg'), 10) || 0)); });
+    fd => { bkPageSave(bid, Math.max(0, parseInt(fd.pg, 10) || 0)); });
 }
 async function bkPageSave(bid, pg) {
   const h = hcHave(bid); if (!h) return;
   try {
     const o = { progress_pages: pg }; if (!h.started) o.started_at = today();
-    await hcSaveRead(h, o); Object.assign(h, { pg, upd: today(), started: h.started || today() }); hcSaveLib();
+    await hcSaveRead(h, o); Object.assign(h, { pg, upd: today(), started: h.started || today() }); hcSaveLib(); bkTouch(bid);
     toast(`“${h.title}”: page ${pg}${h.pages ? ' of ' + h.pages : ''}`); render();
     if (h.pages && pg >= h.pages && confirm(`That's the last page. Mark “${h.title}” as finished?`)) bkFinishDlg(bid);
   } catch (e) { alert('Hardcover: ' + e.message); }
 }
+const bkAct = b => ((db.sync.bkAct || {})[b.bid]) || b.upd || b.started || b.added || '';
+function bkTouch(bid, d) { (db.sync.bkAct ||= {})[bid] = d || today(); db.updatedAt = nowIso(); persist(); }
 const bkHidden = () => (db.sync.bkHide ||= []);
 const bkRecList = () => ((HCR && HCR.items) || []).filter(b => !hcHave(b.bid) && !bkHidden().includes(b.bid));
 function bkBtns(b, st, ctx) {
@@ -3185,7 +3193,7 @@ function bkTile(b, ctx) {
   let extra = '';
   if (lib && (st === 2 || st === 4)) {
     const pct = lib.pages && lib.pg ? Math.min(100, Math.round(lib.pg / lib.pages * 100)) : 0;
-    extra = `<div class="bk-prog" title="${pct}%"><span style="width:${pct}%"></span></div><small>${lib.pg ? `Page ${lib.pg}` : 'Page not set'}${lib.pages ? ` of ${lib.pages}` : ''}${pct ? ` · ${pct}%` : ''}</small><small>${lib.upd ? 'Updated ' + fmtDate(lib.upd) : lib.started ? 'Started ' + fmtDate(lib.started) : ''}</small>`;
+    extra = `<div class="bk-prog" title="${pct}%"><span style="width:${pct}%"></span></div><small>${lib.pg ? `Page ${lib.pg}` : 'Page not set'}${lib.pages ? ` of ${lib.pages}` : ''}${pct ? ` · ${pct}%` : ''}</small><small>${bkAct(lib) ? 'Last update ' + fmtDate(bkAct(lib)) : ''}</small>`;
   } else if (lib && st === 3) extra = `<small>${lib.fin ? 'Finished ' + fmtDate(lib.fin) : lib.added ? 'Added ' + fmtDate(lib.added) + ' · no finish date' : ''}</small>`;
   return posterTile({ img: b.img, title: b.title, when, kind: ctx === 'rec' ? b.why || '' : '', kindCls: 'k-book', sub, act: 'bkOpen', id: b.bid, extra: extra + `<div class="bk-acts">${bkBtns(b, st, ctx)}</div>` });
 }
@@ -3216,7 +3224,7 @@ function renderBooks() {
   if (f.view === 'recs') {
     const l = bkRecList().filter(hit).slice(0, 30), nh = bkHidden().length;
     body = HCS.recBusy && !HCR ? '<p class="muted">Finding books for you…</p>'
-      : `<p class="small muted" style="margin-top:0">Picked from the authors and genres you rate highest${HCR ? ` · updated ${ago(new Date(HCR.at).getTime())}` : ''}. ✕ hides a pick and shows another. <button class="btn sm" data-act="bkRecs">${HCS.recBusy ? 'Updating…' : '↻ Refresh'}</button>${nh ? ` <button class="btn sm ghost" data-act="bkUnhide">Show ${nh} hidden</button>` : ''}</p>${HCR && HCR.err ? `<p class="small muted">Some picks unavailable (${esc(HCR.err)})</p>` : ''}${grid(l, 'rec')}`;
+      : `<p class="small muted" style="margin-top:0">Newest books first, at most 2 per author, learned from your star ratings${HCR && HCR.top ? ` (you rate highest: ${esc([...HCR.top.authors.slice(0, 3), ...HCR.top.genres.slice(0, 3)].join(', '))})` : ''}${HCR ? ` · updated ${ago(new Date(HCR.at).getTime())}` : ''}. ✕ hides a pick and shows another. <button class="btn sm" data-act="bkRecs">${HCS.recBusy ? 'Updating…' : '↻ Refresh'}</button>${nh ? ` <button class="btn sm ghost" data-act="bkUnhide">Show ${nh} hidden</button>` : ''}</p>${HCR && HCR.err ? `<p class="small muted">Some picks unavailable (${esc(HCR.err)})</p>` : ''}${grid(l, 'rec')}`;
   } else if (f.view === 'add') {
     body = `<div class="toolbar"><input id="bkSearchQ" type="search" placeholder="Search Hardcover for a title or author…" value="${esc(HCS.sq)}" style="flex:1;min-width:200px"><button class="btn primary" data-act="bkSearch">Search</button></div>
       ${HCS.searching ? '<p class="muted">Searching…</p>' : HCS.res ? (HCS.res.length ? grid(HCS.res) : '<p class="muted">No books found.</p>') : '<p class="muted small">Find any book, then add it to Want to read or Reading. It is saved to your Hardcover account.</p>'}`;
@@ -3228,7 +3236,7 @@ function renderBooks() {
     body = (nod ? `<p class="small muted" style="margin-top:0">Newest first. ${nod} book${nod > 1 ? 's have' : ' has'} no finish date (Goodreads didn't have one), so ${nod > 1 ? 'they sort' : 'it sorts'} by the date added. Click <b>Rate</b> / <b>Edit</b> on a book to add the date.</p>` : '') +
       ([...by.entries()].map(([y, bs]) => `<h4 class="bk-year">${y} <span class="muted">${bs.length}</span></h4>${grid(bs)}`).join('') || '<p class="muted">Nothing here yet.</p>');
   } else {
-    const st = { reading: [2, 4], want: [1], dnf: [5] }[f.view] || [2, 4], key = b => f.view === 'reading' ? (b.upd || b.started || b.added) : b.added;
+    const st = { reading: [2, 4], want: [1], dnf: [5] }[f.view] || [2, 4], key = b => f.view === 'reading' ? bkAct(b) : b.added;
     body = (f.view === 'reading' ? '<p class="small muted" style="margin-top:0">Most recently updated first. Use <b>Page…</b> to log where you are; it saves to Hardcover.</p>' : '') + grid(L.filter(b => st.includes(b.st) && hit(b)).sort((a, b) => cmpStr(key(b), key(a))));
   }
   const yr = String(new Date().getFullYear()), readYr = L.filter(b => b.st === 3 && (b.fin || '').startsWith(yr)).length;
