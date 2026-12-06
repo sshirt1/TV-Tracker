@@ -1170,7 +1170,8 @@ function renderUpdates() {
   return traktCardHtml() + `<div class="toolbar"><div id="syncProg" class="small muted" style="flex:1;min-width:240px">${syncProgHtml()}</div><button class="btn primary" data-act="syncNow" ${SY.running ? 'disabled' : ''}>Check for updates now</button></div>
     <div class="card"><h3>Updates to review <span class="sub">${ups.length}</span></h3>
       ${ups.length ? `<div class="toolbar"><button class="btn sm" data-act="applyAll">Apply all ${ups.length}</button><button class="btn sm ghost" data-act="dismissAll">Dismiss all</button></div>${groupHtml}` : '<div class="empty">Nothing waiting. New premiere dates, episode counts, finale dates, renewals and movie release dates show up here for you to approve. Nothing changes until you click Apply.</div>'}</div>
-    <div class="card ${isOpen('updTvm') ? '' : 'shut'}"><h3><button class="fold-btn" data-act="fold" data-v="updTvm">${isOpen('updTvm') ? '▾' : '▸'}</button><span class="h-link" data-act="fold" data-v="updTvm">TV backup source: TVmaze</span> <span class="sub">fills in season lengths and finale dates when Trakt hasn't, plus artwork · runs on its own</span></h3>${matchHtml}
+        ${dupCardHtml()}
+<div class="card ${isOpen('updTvm') ? '' : 'shut'}"><h3><button class="fold-btn" data-act="fold" data-v="updTvm">${isOpen('updTvm') ? '▾' : '▸'}</button><span class="h-link" data-act="fold" data-v="updTvm">TV backup source: TVmaze</span> <span class="sub">fills in season lengths and finale dates when Trakt hasn't, plus artwork · runs on its own</span></h3>${matchHtml}
       ${linked.length || skipped.length ? `<details style="margin-top:10px"><summary>Linked shows (${linked.length})${skipped.length ? ` · not on TVmaze (${skipped.length})` : ''}</summary><ul class="list-plain">${linked.map(x => `<li><span>${esc(x.name)} → <span class="muted">${esc(x.tvmaze.name)}${x.tvmaze.net ? ' (' + esc(x.tvmaze.net) + ')' : ''}</span></span><button class="btn sm ghost" data-act="unlinkShow" data-id="${x.id}">Unlink</button></li>`).join('')}${skipped.map(x => `<li><span>${esc(x.name)} <span class="muted">not on TVmaze</span></span><button class="btn sm ghost" data-act="unlinkShow" data-id="${x.id}">Try again</button></li>`).join('')}</ul></details>` : ''}</div>
     <div class="card ${isOpen('updTmdb') ? '' : 'shut'}"><h3><button class="fold-btn" data-act="fold" data-v="updTmdb">${isOpen('updTmdb') ? '▾' : '▸'}</button><span class="h-link" data-act="fold" data-v="updTmdb">TMDB: movie &amp; special details, at-home release dates, recommendations</span> <span class="sub">${key ? '<span style="color:var(--good)">connected</span>' : 'optional, needs your free key'}</span></h3>
       <p class="small muted" style="margin-top:0">With a TMDB key, every movie gets its year, runtime, genres, director, cast, poster and summary, and the daily check looks up the US digital release date (or DVD/Blu-ray) for your watchlist. New movies you add are looked up automatically. The key is stored only in this browser. It isn't included in exports or backups.</p>
@@ -2023,7 +2024,7 @@ function movieDialog(m, mode) {
       ${field('Watch order # <span style="font-weight:400">(next in sequence is filled in for you)</span>', `<input type="number" name="order" min="1" value="${m.status === 'watched' && m.order ? m.order : nextMovieOrder()}">`)}`}
     ${watch ? `<div class="field"><span>At-home release date (digital or DVD)</span><div style="display:flex;gap:6px"><input type="date" name="availableDate" value="${esc(m.availableDate || '')}" style="flex:1"><button class="btn" type="button" data-dlg="lookupRelease" title="Search the web for this movie's release date">🔎 Look up date</button></div></div>` : ''}
     ${field('Notes', `<textarea name="notes">${esc(m.notes)}</textarea>`)}
-    ${dlgFoot(isNew ? '' : `<button class="btn danger" type="button" data-dlg="delMovie" data-id="${m.id}">Delete</button>${m.status === 'watched' ? `<button class="btn" type="button" data-dlg="toWatchlist" data-id="${m.id}">Move to watchlist</button>` : ''}`)}`,
+    ${dlgFoot(isNew ? '' : `<button class="btn danger" type="button" data-dlg="delMovie" data-id="${m.id}">Delete</button><button class="btn" type="button" data-dlg="mvToComedy" data-id="${m.id}">Move to Comedy…</button>${m.status === 'watched' ? `<button class="btn" type="button" data-dlg="toWatchlist" data-id="${m.id}">Move to watchlist</button>` : ''}`)}`,
     fd => {
       const t0 = fd.title.trim(); if (!t0) return false;
       if (!isNew && !watch && m.status === 'watched' && m.grade && (fd.grade || '') !== m.grade && !confirm(`Change your rating for “${m.title}” from ${gradeLabel(m.grade)} to ${fd.grade ? gradeLabel(fd.grade) : 'no rating'}?`)) return false;
@@ -3286,6 +3287,112 @@ function hcAfterStart() {
 }
 
 Object.assign(actions, { hwk: d => { ui.hwk = Math.max(-3, Math.min(0, (+ui.hwk || 0) + (+d.v || 0))); render(); } });
+/* ================= Move a movie to Comedy, and find/merge duplicates ================= */
+const gradeToRating = g => { const n = GRADE_PTS[g]; return n == null ? null : n >= 4 ? 'good' : n >= 2.5 ? 'okay' : 'bad'; };
+const dupYear = m => String((m.info && m.info.year) || (m.tmdb && m.tmdb.year) || '');
+const mvTid = m => { const mv = tkMv(); return (mv.snap[m.id] && mv.snap[m.id].tid) || (mv.tr && Object.keys(mv.tr).length ? tkMvFinder(mv)(m) : null); };
+/* put a movie's watch info onto a comedy special, then remove the movie (Trakt keeps it as watched; it just stops showing as a movie here) */
+function moveMovieToSpecial(m, c, s, t) {
+  const tid = mvTid(m), mv = tkMv(), watched = m.status === 'watched';
+  if (!s) { s = { id: uid(), title: t, status: watched ? 'done' : 'to_watch', rating: null, audio: false, link: '', progressSec: 0, runtimeMin: null, watchedDate: null, releaseDate: null, notes: '', createdAt: nowIso(), updatedAt: nowIso() }; c.specials.push(s); }
+  if (watched) { s.status = 'done'; if (!s.watchedDate && m.watchedDate) s.watchedDate = m.watchedDate; }
+  if (!s.rating && gradeToRating(m.grade)) s.rating = gradeToRating(m.grade);
+  if (m.notes && !String(s.notes || '').includes(m.notes)) s.notes = [s.notes, m.notes].filter(Boolean).join(' · ');
+  if (!s.runtimeMin && m.info && m.info.runtime) s.runtimeMin = m.info.runtime;
+  s.updatedAt = nowIso();
+  db.movies = db.movies.filter(x => x.id !== m.id); delete mv.snap[m.id];
+  if (tid) { mv.ign[tid] = 1; mv.spSnap[s.id] = (mv.tr[tid] && mv.tr[tid].d) || s.watchedDate || '?'; }
+  return s;
+}
+function mvToComedyDialog(m) {
+  const k = normName(m.title), guess = db.comedians.filter(c => normName(c.name).length >= 4 && k.includes(normName(c.name))).sort((a, b) => b.name.length - a.name.length)[0];
+  const mm = String(m.title).match(/^([^:]{3,40}):\s*(.+)$/), title = guess && mm && normName(mm[1]) === normName(guess.name) ? mm[2] : mm && !guess ? mm[2] : m.title;
+  const who = guess ? guess.name : mm ? mm[1] : '';
+  openDialog(`<h2>Move “${esc(m.title)}” to Comedy</h2>
+    <p class="small muted" style="margin-top:-6px">${m.status === 'watched' ? `Watched${m.watchedDate ? ' ' + fmtDate(m.watchedDate) : ''}` : 'On your watchlist'}${m.grade ? ' · your rating ' + esc(m.grade) + '★' : ''}. These move with it. It stays watched on Trakt and won't be added back as a movie.</p>
+    ${field('Comedian', `<input type="text" name="comedian" list="cmlist3" required autofocus value="${esc(who)}"><datalist id="cmlist3">${db.comedians.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist>`)}
+    ${field('Special title', `<input type="text" name="title" required value="${esc(title)}">`)}
+    <p class="small muted">Star ratings become Good (4★+), Okay (2.5–3.5★) or Not good. If the comedian already has this special, the two are combined.</p>
+    <div class="dlg-acts"><span class="spacer"></span><button class="btn" type="button" data-dlg="cancel">Cancel</button><button class="btn primary" value="save">Move to Comedy</button></div>`,
+    fd => {
+      const name = String(fd.comedian || '').trim(), t = String(fd.title || '').trim(); if (!name || !t) return false;
+      let c = db.comedians.find(y => y.name.toLowerCase() === name.toLowerCase());
+      if (!c && !confirm(`${name} isn't on your comedy list yet. Add them as #${nextComedianOrder()}?`)) return false;
+      mutate(() => {
+        if (!c) { c = { id: uid(), name, order: nextComedianOrder(), notes: '', specials: [], createdAt: nowIso(), updatedAt: nowIso() }; db.comedians.push(c); }
+        moveMovieToSpecial(m, c, c.specials.find(y => normName(y.title) === normName(t)), t);
+      }, `Moved “${m.title}” to ${name}'s specials`);
+    });
+}
+/* ---- duplicates: the same movie twice, or a movie that's also one of your comedy specials ---- */
+const dupIgn = () => (db.sync.dupIgn ||= []);
+const dupKey = ids => ids.slice().sort().join('|');
+function findDupes() {
+  const out = [], seen = new Set();
+  const groups = {};
+  db.movies.forEach(m => {
+    const keys = [];
+    if (m.tmdb && m.tmdb.id) keys.push('t' + m.tmdb.id);
+    const n = normName(m.title); if (n.length >= 2) keys.push('n' + n);
+    keys.forEach(k => (groups[k] ||= []).push(m));
+  });
+  Object.values(groups).forEach(list => {
+    if (list.length < 2) return;
+    // same title but clearly different films (different years, different TMDB ids) aren't duplicates
+    const yrs = new Set(list.map(dupYear).filter(Boolean)), tm = new Set(list.map(m => m.tmdb && m.tmdb.id).filter(Boolean));
+    if (yrs.size > 1 || tm.size > 1) return;
+    const ids = [...new Set(list.map(m => m.id))]; if (ids.length < 2) return;
+    const k = dupKey(ids); if (seen.has(k) || dupIgn().includes(k)) return; seen.add(k);
+    out.push({ kind: 'mm', key: k, movies: ids.map(findMovie) });
+  });
+  const spF = tkSpFinder();
+  db.movies.forEach(m => {
+const hit = spF(m.title); if (!hit) return;
+// a real duplicate names the comedian, or at least came out the same year as the special
+const last = normName(String(hit.c.name).trim().split(/\s+/).pop()), my = +dupYear(m) || 0, sy = hit.s.releaseDate ? +String(hit.s.releaseDate).slice(0, 4) : 0;
+if (!(last.length >= 3 && normName(m.title).includes(last)) && !(my && sy && Math.abs(my - sy) <= 1)) return;
+    const k = dupKey([m.id, hit.s.id]); if (dupIgn().includes(k)) return;
+    out.push({ kind: 'ms', key: k, m, c: hit.c, s: hit.s });
+  });
+  return out;
+}
+const mvDesc = m => [m.status === 'watched' ? `watched${m.watchedDate ? ' ' + fmtDate(m.watchedDate) : ' (no date)'}` : 'watchlist', m.grade ? m.grade + '★' : '', dupYear(m), m.notes ? '“' + m.notes.slice(0, 40) + '”' : ''].filter(Boolean).join(' · ');
+const spDesc = s => [s.status === 'done' ? `watched${s.watchedDate ? ' ' + fmtDate(s.watchedDate) : ' (no date)'}` : s.status.replace('_', ' '), s.rating ? RATINGS[s.rating] : ''].filter(Boolean).join(' · ');
+const mvRich = m => (m.status === 'watched' ? 4 : 0) + (m.grade ? 3 : 0) + (m.watchedDate ? 2 : 0) + (m.info ? 1 : 0) + (m.tmdb && m.tmdb.sure ? 1 : 0) + (m.notes ? 1 : 0);
+function mergeMovies(list) {
+  const keep = list.slice().sort((a, b) => mvRich(b) - mvRich(a))[0], rest = list.filter(m => m !== keep);
+  rest.forEach(o => {
+    if (o.status === 'watched' && keep.status !== 'watched') { keep.status = 'watched'; keep.order = keep.order || o.order || nextMovieOrder(); keep.availableDate = null; }
+    if (!keep.watchedDate && o.watchedDate) keep.watchedDate = o.watchedDate;
+    if (!keep.grade && o.grade) keep.grade = o.grade;
+    if (!keep.tmdb && o.tmdb) keep.tmdb = o.tmdb;
+    if (!keep.info && o.info) keep.info = o.info;
+    if (o.notes && !String(keep.notes || '').includes(o.notes)) keep.notes = [keep.notes, o.notes].filter(Boolean).join(' · ');
+    if (o.order && keep.order && o.order < keep.order && keep.status === 'watched') keep.order = o.order;
+    delete tkMv().snap[o.id];
+  });
+  keep.updatedAt = nowIso();
+  const gone = new Set(rest.map(m => m.id)); db.movies = db.movies.filter(m => !gone.has(m.id));
+  return keep;
+}
+function dupCardHtml() {
+  const L = findDupes(), nIgn = dupIgn().length;
+  if (!L.length && !nIgn) return '';
+  const row = d => d.kind === 'mm'
+    ? `<div class="upd-line"><span class="grow small"><span class="kind k-movie">Movie ×${d.movies.length}</span> <b>${esc(d.movies[0].title)}</b>${d.movies.map((m, i) => `<br><span class="muted">${String.fromCharCode(65 + i)}: ${esc(mvDesc(m))}</span>`).join('')}</span><button class="btn sm primary" data-act="dupMerge" data-v="${esc(d.key)}" title="Keep one copy with the rating, watch date and notes from all of them">Merge</button><button class="btn sm ghost" data-act="dupIgnore" data-v="${esc(d.key)}">Not duplicates</button></div>`
+    : `<div class="upd-line"><span class="grow small"><span class="kind k-movie">Movie</span> + <span class="kind k-comedy">Comedy</span> <b>${esc(d.m.title)}</b><br><span class="muted">Movie: ${esc(mvDesc(d.m))}</span><br><span class="muted">${esc(d.c.name)}: “${esc(d.s.title)}”: ${esc(spDesc(d.s))}</span></span><button class="btn sm primary" data-act="dupToSpecial" data-v="${esc(d.key)}" title="Keep it as the comedy special, with the movie's watch date and rating filled in">Merge into Comedy</button><button class="btn sm ghost" data-act="dupIgnore" data-v="${esc(d.key)}">Not duplicates</button></div>`;
+  return `<div class="card"><h3>Possible duplicates <span class="sub">${L.length}</span></h3>
+    <p class="small muted" style="margin-top:0">The same movie twice, or a movie that's also one of your comedy specials (usually from a Trakt sync). Merging keeps one copy with the watch date, rating and notes combined. Nothing is removed from Trakt.${nIgn ? ` <button class="btn sm ghost" data-act="dupUnignore">Show ${nIgn} marked “not duplicates”</button>` : ''}</p>
+    ${L.length ? L.map(row).join('') : '<div class="empty">No duplicates found.</div>'}</div>`;
+}
+Object.assign(actions, {
+  dupMerge: d => { const g = findDupes().find(x => x.key === d.v); if (!g) return; let k; mutate(() => { k = mergeMovies(g.movies); }, `Merged ${g.movies.length} copies of “${g.movies[0].title}”`); },
+  dupToSpecial: d => { const g = findDupes().find(x => x.key === d.v); if (!g) return; mutate(() => { moveMovieToSpecial(g.m, g.c, g.s, g.s.title); }, `Merged “${g.m.title}” into ${g.c.name}'s specials`); },
+  dupIgnore: d => mutate(() => { dupIgn().push(d.v); }, 'Marked as not duplicates'),
+  dupUnignore: () => mutate(() => { db.sync.dupIgn = []; }, 'Showing all possible duplicates again'),
+});
+dlgActions.mvToComedy = b => { const m = findMovie(b.dataset.id); if (!m) return; closeDialog(); mvToComedyDialog(m); };
+
 // global search
 const gq = $('#gq'), gres = $('#gres');
 gq.addEventListener('input', () => {
