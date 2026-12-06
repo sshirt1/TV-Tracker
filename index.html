@@ -3145,7 +3145,7 @@ function renderBooks() {
     <p>Your books live on <b>Hardcover</b>. Connect it once and this tab shows what you're reading, your want-to-read list, everything you've read with your ratings, and picks for you, and lets you add books straight to Hardcover.</p>
     ${HCS.err ? `<p class="small" style="color:var(--danger)">${esc(HCS.err)}</p>` : ''}
     <div class="toolbar"><button class="btn primary" data-act="hcConnect">Connect Hardcover</button></div></div></div>`;
-  if (!HCL) { hcLoad(true); return `<div class="home"><div class="card"><h3>Books</h3><p class="muted">Loading your Hardcover library…</p></div></div>`; }
+  if (!HCL) { if (!HCS.busy && !HCS.err) hcLoad(true); return `<div class="home"><div class="card"><h3>Books</h3>${HCS.err ? `<p style="color:var(--danger)">Could not load your Hardcover library: ${esc(HCS.err)}</p><div class="toolbar"><button class="btn primary" data-act="bkRefresh">Try again</button><button class="btn" data-act="hcDisconnect">Disconnect</button></div>` : `<p class="muted">Loading your Hardcover library…</p>`}</div></div>`; }
   const L = hcLib(), cnt = s => L.filter(b => s.includes(b.st)).length;
   const chip = (v, l, n) => `<button class="chip ${f.view === v ? 'on' : ''}" data-act="bkView" data-v="${v}">${l}${n != null ? `<span class="n">${n}</span>` : ''}</button>`;
   const q = f.q.trim().toLowerCase(), hit = b => !q || (b.title + ' ' + b.authors.join(' ')).toLowerCase().includes(q);
