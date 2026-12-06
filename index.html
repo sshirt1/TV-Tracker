@@ -3061,14 +3061,19 @@ function hcTaste() {
   const share = Object.fromEntries(Object.entries(ge).map(([g, w]) => [g, w / (gTot || 1)]));
   return { authors: Object.values(au).sort((a, b) => b.w - a.w), genres: Object.entries(ge).filter(([, w]) => w > 0).sort((a, b) => b[1] - a[1]), share, aw: Object.fromEntries(Object.values(au).map(a => [a.id, a.w])) };
 }
+/* real books only: not a merged duplicate/translation, not a compilation, has an English print edition */
+const HC_REAL = `canonical_id: {_is_null: true}, compilation: {_eq: false}, default_physical_edition: {language: {code2: {_eq: "en"}}}`;
+const bkNorm = t => ' ' + String(t || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
 async function hcRecs(force) {
   if (HCS.recBusy || !hcOn() || !HCL) return;
-  if (!force && HCR && HCR.v === 2 && Date.now() - new Date(HCR.at) < 24 * 3600e3) return;
+  if (!force && HCR && HCR.v === 3 && Date.now() - new Date(HCR.at) < 24 * 3600e3) return;
   HCS.recBusy = true; if (ui.tab === 'books') render();
   const T = hcTaste(), Y = new Date().getFullYear();
   const liked = T.authors.filter(a => a.w > 0.5).slice(0, 25).map(a => a.id), gs = T.genres.slice(0, 8).map(g => g[0]);
   const ago = y => isoDay(new Date(Date.now() - y * 365 * 864e5)), out = {}, notes = [];
-  const add = (list, why) => (list || []).map(hcBook).forEach(b => {
+const mine = hcLib().map(x => ({ k: bkNorm(x.title.split(/[:(]/)[0]), a: x.authors[0] }));   // books you already have, by main title
+const add = (list, why) => (list || []).map(hcBook).forEach(b => {
+  const bt = bkNorm(b.title); if (mine.some(m => m.k.length > 4 && bt.includes(m.k) && (m.a === b.authors[0] || m.k.length >= 14))) return;   // another edition of a book you have
     if (hcHave(b.bid) || !b.year || b.year < 1995) return;
     if (/[^\x00-\x7F\u2018\u2019\u201C\u201D\u2013\u2014\u2026\u00E9\u00E8\u00F1\u00FC\u00F6]/.test(b.title)) return;   // other-language editions
     const tk = b.title.toLowerCase().split(/[:(]/)[0].trim(); if (hcLib().some(x => x.title.toLowerCase().split(/[:(]/)[0].trim() === tk)) return;
@@ -3083,17 +3088,17 @@ async function hcRecs(force) {
   });
   const Q = async (label, q, v) => { try { return await hc(q, v); } catch (e) { notes.push(label + ': ' + e.message); console.warn('hc recs ' + label, e); return {}; } };
   if (liked.length) {
-    const d = await Q('authors', `query($a: [Int!]) { fresh: books(where: {contributions: {author_id: {_in: $a}}, release_date: {_gte: "${ago(3)}"}, pages: {_gt: 40}}, order_by: {release_date: desc}, limit: 40) { ${HC_BOOK} } best: books(where: {contributions: {author_id: {_in: $a}}, release_year: {_gte: ${Y - 12}}, users_count: {_gte: 100}, pages: {_gt: 40}}, order_by: {users_count: desc}, limit: 40) { ${HC_BOOK} } }`, { a: liked });
+    const d = await Q('authors', `query($a: [Int!]) { fresh: books(where: {contributions: {author_id: {_in: $a}}, release_date: {_gte: "${ago(3)}"}, pages: {_gt: 40}, ${HC_REAL}}, order_by: {release_date: desc}, limit: 40) { ${HC_BOOK} } best: books(where: {contributions: {author_id: {_in: $a}}, release_year: {_gte: ${Y - 12}}, users_count: {_gte: 100}, pages: {_gt: 40}, ${HC_REAL}}, order_by: {users_count: desc}, limit: 40) { ${HC_BOOK} } }`, { a: liked });
     add(d.fresh, 'New from an author you rate highly'); add(d.best, 'From an author you rate highly');
   }
   if (gs.length) {
-    const d = await Q('genres', `query($g: [String!]) { fresh: books(where: {taggings: {tag: {tag: {_in: $g}}}, release_date: {_gte: "${ago(3)}"}, users_count: {_gte: 75}, pages: {_gt: 40}}, order_by: {users_count: desc}, limit: 100) { ${HC_BOOK} } wide: books(where: {taggings: {tag: {tag: {_in: $g}}}, release_year: {_gte: ${Y - 8}}, users_count: {_gte: 800}, pages: {_gt: 40}}, order_by: {users_count: desc}, limit: 80) { ${HC_BOOK} } }`, { g: gs });
+    const d = await Q('genres', `query($g: [String!]) { fresh: books(where: {taggings: {tag: {tag: {_in: $g}}}, release_date: {_gte: "${ago(3)}"}, users_count: {_gte: 75}, pages: {_gt: 40}, ${HC_REAL}}, order_by: {users_count: desc}, limit: 100) { ${HC_BOOK} } wide: books(where: {taggings: {tag: {tag: {_in: $g}}}, release_year: {_gte: ${Y - 8}}, users_count: {_gte: 800}, pages: {_gt: 40}, ${HC_REAL}}, order_by: {users_count: desc}, limit: 80) { ${HC_BOOK} } }`, { g: gs });
     add(d.fresh, 'Recent and popular in genres you rate highly'); add(d.wide, 'Popular in genres you rate highly');
   }
   /* variety: at most 2 picks per author */
   const per = {}, items = [];
   Object.values(out).sort((a, b) => b.score - a.score).forEach(b => { const k = b.aids[0] || b.authors[0] || b.bid; if ((per[k] = (per[k] || 0) + 1) <= 2 && items.length < 80) items.push(b); });
-  HCR = { v: 2, at: nowIso(), items, err: notes.join('; '), top: { authors: T.authors.filter(a => a.w > 0).slice(0, 5).map(a => a.name), genres: gs.slice(0, 5) } };
+  HCR = { v: 3, at: nowIso(), items, err: notes.join('; '), top: { authors: T.authors.filter(a => a.w > 0).slice(0, 5).map(a => a.name), genres: gs.slice(0, 5) } };
   try { localStorage.setItem('mt-hc-recs', JSON.stringify(HCR)); } catch { }
   HCS.recBusy = false; if (ui.tab === 'books') render();
 }
