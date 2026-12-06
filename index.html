@@ -3331,7 +3331,7 @@ function mvToComedyDialog(m) {
         if (!c && various) c = variousGroup();
         if (!c) { c = { id: uid(), name, order: nextComedianOrder(), notes: '', specials: [], createdAt: nowIso(), updatedAt: nowIso() }; db.comedians.push(c); }
         moveMovieToSpecial(m, c, c.specials.find(y => normName(y.title) === normName(t)), t);
-      }, `Moved “${m.title}” to ${c.various ? VARIOUS : name + "'s specials"}`);
+      }, `Moved “${m.title}” to ${various ? VARIOUS : name + "'s specials"}`);
     });
 }
 /* ---- duplicates: the same movie twice, or a movie that's also one of your comedy specials ---- */
