@@ -3071,7 +3071,8 @@ async function hcRecs(force) {
   const add = (list, why) => (list || []).map(hcBook).forEach(b => {
     if (hcHave(b.bid) || !b.year || b.year < 1995) return;
     if (/[^\x00-\x7F\u2018\u2019\u201C\u201D\u2013\u2014\u2026\u00E9\u00E8\u00F1\u00FC\u00F6]/.test(b.title)) return;   // other-language editions
-    const tk = b.title.toLowerCase().split(/[:(]/)[0].trim(); if (hcLib().some(x => x.title.toLowerCase().split(/[:(]/)[0].trim() === tk) || Object.values(out).some(x => x.bid !== b.bid && x.title.toLowerCase().split(/[:(]/)[0].trim() === tk && x.score >= 0)) return;   // same book, other edition
+    const tk = b.title.toLowerCase().split(/[:(]/)[0].trim(); if (hcLib().some(x => x.title.toLowerCase().split(/[:(]/)[0].trim() === tk)) return;
+    const dup = Object.values(out).find(x => x.bid !== b.bid && x.title.toLowerCase().split(/[:(]/)[0].trim() === tk); if (dup) { if (dup.readers >= b.readers) return; delete out[dup.bid]; }   // same book, other edition
     if (/\b(box(ed)? set|collection|omnibus|books? \d+\s*[-–]\s*\d+|summary of|workbook|study guide)\b/i.test(b.title) || /audible|audio ?drama|audiobook|podcast/i.test(b.title + ' ' + b.desc)) return;
     const a = (b.aids || []).slice(0, 1).reduce((s, id) => s + (T.aw[id] || 0), 0);
     if (a < 0) return;                                                   // an author you rated low
