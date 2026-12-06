@@ -2660,7 +2660,7 @@ window.addEventListener('focus', () => { const d = db && db.sync && db.sync.trak
    Comedy specials watched on Trakt are matched to your comedians' specials (never added as movies).
    The first time, nothing happens until you review the preview and click "Turn on movie sync". */
 const MV = { running: false, timer: null };
-const tkMv = () => { const d = tkData(), m = d.mv ||= {}; m.snap ||= {}; m.tr ||= {}; m.ign ||= {}; m.log ||= []; m.spSnap ||= {}; return m; };
+const tkMv = () => { const d = tkData(), m = d.mv ||= {}; m.snap ||= {}; m.tr ||= {}; m.ign ||= {}; m.log ||= []; m.spSnap ||= {}; m.spLink ||= {}; return m; };
 const tkRealDay = iso => { if (!iso) return null; const d = new Date(iso); return isNaN(d) || d.getFullYear() < 1975 ? null : isoDay(d); };   // "unknown date" plays carry no real date
 const tkAt = day => new Date(day + 'T20:00:00').toISOString();
 async function tkMvFetch(mv) {
@@ -2681,11 +2681,16 @@ function tkMvFinder(mv) {
   };
 }
 /** Which of your comedy specials a Trakt title is ("Name: Title", "Title", …). Only a single clear match counts. */
+const spTitleKey = t => normName(String(t || '').replace(/\bg-d\b/gi, 'god'));
 function tkSpFinder() {
-  const all = [];
-  db.comedians.forEach(c => (c.specials || []).forEach(s => all.push({ c, s, t: normName(s.title), n: normName(c.name), last: normName(String(c.name || '').trim().split(/\s+/).pop()) })));
-  return title => {
-    const k = normName(title); if (!k) return null;
+  const all = [], mv = tkMv();
+  db.comedians.forEach(c => (c.specials || []).forEach(s => all.push({ c, s, t: spTitleKey(s.title), n: normName(c.name), last: normName(String(c.name || '').trim().split(/\s+/).pop()) })));
+  return (title, tmdbId, tid) => {
+    // 1. a link remembered from an earlier match, merge or "Special…"
+    const lk = tid != null && mv.spLink[tid]; if (lk) { const o = all.find(o => o.s.id === lk); if (o) return o; }
+    // 2. the same TMDB entry as Trakt's
+    if (tmdbId) { const h = all.filter(o => o.s.tmdb && o.s.tmdb.id === tmdbId); if (h.length === 1) return h[0]; }
+    const k = spTitleKey(title); if (!k) return null;
     let hits = all.filter(o => o.t && (k === o.t || k === o.n + o.t || k === o.t + o.n));
     if (!hits.length) hits = all.filter(o => o.t.length >= 6 && o.last.length >= 3 && k.includes(o.t) && k.includes(o.last));
     return hits.length === 1 ? hits[0] : null;
@@ -2720,7 +2725,7 @@ function tkMvPlan(mv) {
   const spF = tkSpFinder();
   Object.entries(mv.tr).forEach(([tid, x]) => {
     if (used.has(String(tid)) || P.wlRemove.some(r => String(r.tid) === String(tid))) return;
-    const sp = spF(x.t);
+    const sp = spF(x.t, x.tmdb, tid);
     if (sp) {   // a comedy special: lives under its comedian, never as a movie
       if (!x.w) return;
       P.spMatched.push({ tid, x, ...sp });
@@ -2779,7 +2784,7 @@ async function tkMvApply(mv, P) {
     snap[m.id] = { tid: tid ? +tid : null, t: m.title, st: m.status, date: m.watchedDate || null, tws: !!(x && x.w), tdate: x ? x.d : null, tw: !!(x && x.l), nf: !x && ((m.tmdb && nfT.has(m.tmdb.id)) || (tid && nfK.has(+tid))) || undefined, sent: sent[m.id] || (mv.snap[m.id] && mv.snap[m.id].sent) || undefined };
   }
   mv.snap = snap;
-  P.spMatched.forEach(it => { mv.spSnap[it.s.id] = it.x.d || '?'; });
+  P.spMatched.forEach(it => { mv.spSnap[it.s.id] = it.x.d || '?'; mv.spLink[it.tid] = it.s.id; });
   mv.at = nowIso();
   if (log.length) mv.log = [...log.map(t => ({ at: nowIso(), t })), ...mv.log].slice(0, 120);
   mutate(() => { }, null);
@@ -2824,7 +2829,7 @@ function tkSpDialog(tid) {
         let s = c.specials.find(y => normName(y.title) === normName(t));
         if (!s) { s = { id: uid(), title: t, status: 'done', rating: null, audio: false, link: '', progressSec: 0, runtimeMin: null, watchedDate: x.d || null, releaseDate: null, notes: '', createdAt: nowIso(), updatedAt: nowIso() }; c.specials.push(s); }
         else { s.status = 'done'; if (x.d) s.watchedDate = x.d; s.updatedAt = nowIso(); }
-        const mv = tkMv(); mv.spSnap[s.id] = x.d || '?';
+        const mv = tkMv(); mv.spSnap[s.id] = x.d || '?'; mv.spLink[tid] = s.id;
         if (normName(t) !== k && normName(c.name + t) !== k) mv.ign[tid] = 1;   // title differs from Trakt's: stop listing it as a movie
       }, `Added “${t}” to ${name}'s specials`);
     });
@@ -3309,7 +3314,7 @@ function moveMovieToSpecial(m, c, s, t) {
   if (!s.runtimeMin && m.info && m.info.runtime) s.runtimeMin = m.info.runtime;
   s.updatedAt = nowIso();
   db.movies = db.movies.filter(x => x.id !== m.id); delete mv.snap[m.id];
-  if (tid) { mv.ign[tid] = 1; mv.spSnap[s.id] = (mv.tr[tid] && mv.tr[tid].d) || s.watchedDate || '?'; }
+  if (tid) { mv.ign[tid] = 1; mv.spLink[tid] = s.id; mv.spSnap[s.id] = (mv.tr[tid] && mv.tr[tid].d) || s.watchedDate || '?'; }
   return s;
 }
 function mvToComedyDialog(m) {
@@ -3386,6 +3391,8 @@ const spRich = s => (s.status === 'done' ? 4 : 0) + (s.rating ? 3 : 0) + (s.watc
 const SP_RANK = { done: 4, in_progress: 3, to_watch: 2, upcoming: 1 };
 function mergeSpecials(c, list) {
   const keep = list.slice().sort((a, b) => spRich(b) - spRich(a))[0], rest = list.filter(x => x !== keep), mv = tkMv();
+  const spF = tkSpFinder(), gone0 = new Set(rest.map(x => x.id));
+  Object.entries(mv.tr).forEach(([tid, x]) => { const h = spF(x.t, x.tmdb, tid); if (h && (gone0.has(h.s.id) || h.s.id === keep.id)) mv.spLink[tid] = keep.id; });
   rest.forEach(o => {
     if ((SP_RANK[o.status] || 0) > (SP_RANK[keep.status] || 0)) keep.status = o.status;
     ['watchedDate', 'rating', 'releaseDate', 'link', 'runtimeMin', 'tmdb', 'info'].forEach(f => { if (!keep[f] && o[f]) keep[f] = o[f]; });
