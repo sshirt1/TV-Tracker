@@ -352,6 +352,107 @@ dialog h2{margin:0 0 14px;font-size:17px}
   main{overflow-x:auto}
   dialog{max-width:calc(100vw - 16px)}
 }
+.more-m{display:none}
+/* ---- phones only (700px and narrower): nothing here applies on a computer ---- */
+@media (max-width:700px){
+  body{overflow-wrap:break-word}
+  main{padding:12px 10px calc(90px + env(safe-area-inset-bottom))}
+  .card{padding:12px}
+  input[type=text],input[type=search],input[type=date],input[type=number],input[type=url],select,textarea{font-size:16px;min-height:38px;max-width:100%}
+  .btn{min-height:38px}.btn.sm{min-height:34px;padding:4px 12px;font-size:13px}.chip{padding:6px 11px}
+  .card h3:has(.spacer){flex-wrap:wrap;row-gap:6px}
+  .toolbar .spacer{display:none}
+  .toolbar>select{flex:1 1 40%;min-width:0}
+  .toolbar>input[type=search]{flex:1 1 55%;min-width:0}
+  .toolbar .yr{flex:1 1 100%}.toolbar .yr input{flex:1;width:0}
+  .grid2,.grid2.side-collapsed{grid-template-columns:minmax(0,1fr)}
+  .side-tab{position:static;writing-mode:horizontal-tb;padding:10px}
+  .frow{gap:8px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.frow input,.frow select{width:100%;min-width:0}
+  .dlg-acts{flex-wrap:wrap}
+  .home2{grid-template-columns:minmax(0,1fr)}
+  .card.shut>h3{margin:0}
+
+  /* tables become stacked rows */
+  .hun,.hun tbody,.tvt,.tvt thead,.tvt tbody,.mvt,.mvt tbody{display:block;width:100%}
+  .hun thead,.mvt thead,.upn thead{display:none}
+  .hun td,.tvt td,.mvt td{display:block;border:0;padding:0;min-width:0;width:auto;white-space:normal}
+  .hun tr,.tvt tbody tr,.mvt tr{border-bottom:1px solid var(--line);padding:10px 2px}
+  .hun tr:last-child,.tvt tbody tr:last-child,.mvt tr:last-child{border-bottom:0}
+  .hun .name,.tvt .name,.mvt .name{font-size:15px}
+
+  /* Home: not caught up */
+  .hun tr{display:grid;grid-template-columns:minmax(0,1fr) auto auto;column-gap:8px;align-items:center}
+  .hun td:nth-child(1){grid-area:1/1}
+  .hun td:nth-child(2){grid-area:2/1;color:var(--muted)}
+  .hun td:nth-child(2)::before{content:"Latest: "}
+  .hun td:nth-child(3){grid-area:1/2/3/3}
+  .hun td:nth-child(4){grid-area:1/3/3/4}
+  .hun.few tr:nth-child(n+9){display:none}
+  .more-m{display:block;width:100%;margin-top:8px}
+
+  /* Home: episode lists */
+  .wkr{display:grid;grid-template-columns:30px minmax(0,1fr) auto;column-gap:10px;padding:8px 2px;white-space:normal}
+  .wkr .wkimg{grid-area:1/1/3/2;width:30px;height:45px}
+  .wkr .wks{grid-area:1/2}
+  .wkr .when{grid-area:1/3;min-width:0;text-align:right}
+  .wkr .wke{grid-area:2/2/3/4;white-space:nowrap}
+  .wkr .kind{grid-area:3/2/4/4;justify-self:start;margin-top:3px}
+
+  /* TV list */
+  .tvt td:first-child{min-width:0}
+  .tvt thead tr{display:flex;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:none;padding:6px 0 8px;border-bottom:1px solid var(--line)}
+  .tvt thead tr::before{content:"Sort:";color:var(--muted);font-size:12px}
+  .tvt th{border:1px solid var(--line);border-radius:99px;padding:4px 10px}
+  .tvt th:not(.sortable){display:none}
+  .tvt tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center}
+  .tvt td:nth-child(1){grid-area:1/1}
+  .tvt td:nth-child(2){grid-area:2/1;color:var(--muted);font-size:13px}
+  .tvt td:nth-child(3){grid-area:2/2;justify-self:end}
+  .tvt td.tkc{grid-area:3/1}
+  .tvt td:nth-last-child(2){grid-area:1/2;justify-self:end;text-align:right}
+  .tvt td:last-child{grid-area:3/2;justify-self:end;text-align:right}
+  .tvt td:empty{display:none}
+  .tvt td:last-child:has(.kind,.btn){grid-area:4/1/5/3;justify-self:start;text-align:left}
+  .tvt td:last-child>.btn.ghost:first-child{margin-left:-12px}
+  .upn td:last-child:has(.btn){grid-area:1/3/3/4;justify-self:end}
+  .rate-m{margin-top:6px}
+
+  /* Coming Soon rows: date and label on top, title underneath */
+  .soon-item{flex-wrap:wrap;padding:8px 2px}
+  .soon-item:has(.when){gap:3px 10px;border-bottom:1px solid var(--line);border-radius:0}
+  .soon-item .when{min-width:0}
+  .soon-item:has(.when) .grow{flex:1 1 100%}
+  .soon-item:not(:has(.when)) .grow{flex:1 1 55%}
+  .seg-mini{flex-wrap:wrap;margin-right:0}
+  .card h3:has(.spacer) .sub{margin-left:0;flex-basis:100%}
+  .rec .btn.sm{margin-left:0!important;padding-left:8px;padding-right:8px;font-size:12px}
+  .rec .grow>div:last-child{flex-wrap:wrap}
+
+  /* Up next */
+  .upn tbody tr{grid-template-columns:minmax(0,1fr) auto auto}
+  .upn td:nth-child(1){grid-area:1/1}
+  .upn td:nth-child(2){grid-area:2/1}
+  .upn td:nth-child(3){grid-area:1/2/3/3;color:var(--muted);font-size:12px}
+  .upn td:nth-child(3)::after{content:" left"}
+  .upn td:nth-child(4){grid-area:1/3/3/4}
+
+  /* Movies */
+  .mvt tr{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;position:relative}
+  .mvt.wp tr{padding-left:54px;min-height:78px;align-content:center}
+  .mvt td.pcol{position:absolute;left:2px;top:10px}
+  .mvt td.num{display:none}
+  .mvt td:has(.name){flex:1 1 100%}
+  .mvt td:empty{display:none}
+  .mvt .rowacts{margin-left:auto}
+
+  /* People */
+  .ppl,.ppl tbody{display:block}.ppl thead,.ppl colgroup{display:none}
+  .ppl tr{display:grid;grid-template-columns:26px minmax(0,1fr) auto auto;gap:4px 8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+  .ppl td{display:block;border:0;padding:0;width:auto}
+  .ppl td.pmlist{grid-area:2/2/3/5}
+  .ppl td.rowacts{grid-area:3/2/4/5;text-align:left}
+  .ppl td.rowacts:empty{display:none}
+}
 </style>
 </head>
 <body>
@@ -682,11 +783,11 @@ function homeUpNextHtml() {
   if (!traktOn()) return '';
   const l = traktUpNext().sort((a, b) => cmpStr(b[1].lastAt, a[1].lastAt));
   return `<div class="card"><h3><span class="h-link" data-act="goUpNext" title="Open Up next on the TV tab">▶ Not caught up</span> <span class="sub">${l.length} show${l.length === 1 ? '' : 's'} with episodes left · most recently watched first</span></h3>
-    ${!l.length ? '<div class="empty">You are caught up on every show. 🎉</div>' : `<table class="hun"><thead><tr><th>Show</th><th>Latest aired</th><th></th><th style="text-align:right">Next to watch (Trakt)</th></tr></thead><tbody>${l.map(([s, t]) => `<tr>
+    ${!l.length ? '<div class="empty">You are caught up on every show. 🎉</div>' : `<table class="hun ${ui.hunAll ? '' : 'few'}"><thead><tr><th>Show</th><th>Latest aired</th><th></th><th style="text-align:right">Next to watch (Trakt)</th></tr></thead><tbody>${l.map(([s, t]) => `<tr>
       <td><span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span> <span class="muted small">${t.left} left</span></td>
       <td class="small nw" title="Latest aired episode in your tracker">${epCell(s)}</td>
       <td class="nw">${!s.archived && s.status === 'airing' ? plusBtn(s) : ''}</td>
-      <td class="nw" style="text-align:right">${t.next ? `<button class="btn sm primary" data-act="tkWatched" data-id="${s.id}" title="Mark ${esc(epCode(t.next.s, t.next.e))}${t.next.title ? ' “' + esc(t.next.title) + '”' : ''} watched on Trakt">✓ ${esc(epCode(t.next.s, t.next.e))}</button>` : ''}</td></tr>`).join('')}</tbody></table>`}</div>`;
+      <td class="nw" style="text-align:right">${t.next ? `<button class="btn sm primary" data-act="tkWatched" data-id="${s.id}" title="Mark ${esc(epCode(t.next.s, t.next.e))}${t.next.title ? ' “' + esc(t.next.title) + '”' : ''} watched on Trakt">✓ ${esc(epCode(t.next.s, t.next.e))}</button>` : ''}</td></tr>`).join('')}</tbody></table>${l.length > 8 ? `<button class="btn more-m" data-act="hunAll">${ui.hunAll ? 'Show fewer' : `Show all ${l.length} shows`}</button>` : ''}`}</div>`;
 }
 /** Home, right side: what aired in the past 2 months and isn't recorded yet, then today and tomorrow. "Show recorded" switches to week-by-week. */
 function homeMissedHtml(d) {
@@ -1490,7 +1591,7 @@ function renderMovies() {
     </div>`;
   } else {
     main = `<div class="card" style="padding:6px 8px">
-      ${list.length ? `<table><thead><tr>${ui.mv.posters !== false ? (f.view === 'watched' ? th('order', '#', 'pcol') : '<th class="pcol"></th>') : f.view === 'watched' ? th('order', '#', 'num') : ''}${th('title', 'Title')}${f.view === 'watched' ? th('grade', 'My rating') + th('date', 'Watched') : th('avail', 'Available') + th('added', 'Added') + '<th></th>'}</tr></thead><tbody>
+      ${list.length ? `<table class="mvt ${ui.mv.posters !== false ? 'wp' : ''}"><thead><tr>${ui.mv.posters !== false ? (f.view === 'watched' ? th('order', '#', 'pcol') : '<th class="pcol"></th>') : f.view === 'watched' ? th('order', '#', 'num') : ''}${th('title', 'Title')}${f.view === 'watched' ? th('grade', 'My rating') + th('date', 'Watched') : th('avail', 'Available') + th('added', 'Added') + '<th></th>'}</tr></thead><tbody>
       ${list.map(m => `<tr>${ui.mv.posters !== false ? `<td class="pcol">${m.info && m.info.poster ? `<img class="mthumb" src="${TMDB_IMG}w92${esc(m.info.poster)}" alt="" loading="lazy" data-act="editMovie" data-id="${m.id}">` : '<span class="mthumb"></span>'}</td>` : f.view === 'watched' ? `<td class="num">${m.order ?? ''}</td>` : ''}
         <td><span class="name" data-act="editMovie" data-id="${m.id}" style="cursor:pointer">${esc(m.title)}</span>${m.notes ? ` <span class="muted small" title="${esc(m.notes)}">📝</span>` : ''}${m.info ? `<div class="msub">${esc(infoLine(m.info, true))}${m.status === 'watchlist' && m.info.theatrical && !m.availableDate ? ` · in theaters ${fmtDate(m.info.theatrical)}` : ''}</div>` : ''}</td>
         ${f.view === 'watched' ? `<td>${m.grade ? gradeHtml(m) : '<span class="muted small">not rated</span>'}</td><td class="small muted">${fmtDate(m.watchedDate)}${ui.mv.posters !== false && m.order ? `<div title="Watch order (the order you logged movies in)">#${m.order}</div>` : ''}</td>`
@@ -2551,7 +2652,7 @@ const traktUpNext = () => db.shows.filter(s => !s.archived).map(s => [s, traktFo
 function traktNextHtml() {
   const l = traktUpNext().sort((a, b) => cmpStr(b[1].lastAt, a[1].lastAt));
   return `<div class="card"><h3>▶ Up next <span class="sub">shows with episodes left to watch, most recently watched first · data from Trakt</span><span class="spacer"></span><span class="tkProg small">${tkProgHtml()}</span>${TS.running ? '' : '<button class="btn sm" data-act="tkSync">Refresh</button>'}</h3>
-    ${!l.length ? `<div class="empty">${db.sync.trakt && db.sync.trakt.at ? 'You are caught up on every show on your list. 🎉' : 'Loading from Trakt…'}</div>` : `<table class="tvt"><thead><tr><th>Show</th><th>Next to watch</th><th>Left</th><th></th></tr></thead><tbody>${l.map(([s, t]) => `<tr>
+    ${!l.length ? `<div class="empty">${db.sync.trakt && db.sync.trakt.at ? 'You are caught up on every show on your list. 🎉' : 'Loading from Trakt…'}</div>` : `<table class="tvt upn"><thead><tr><th>Show</th><th>Next to watch</th><th>Left</th><th></th></tr></thead><tbody>${l.map(([s, t]) => `<tr>
       <td><span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span></td>
       <td>${t.next ? `<b>${esc(epCode(t.next.s, t.next.e))}</b> <span class="muted small">${esc(t.next.title)}</span>` : '<span class="muted">—</span>'}</td>
       <td>${t.left}</td><td>${t.next ? `<button class="btn sm primary" data-act="tkWatched" data-id="${s.id}">✓ Watched</button>` : ''}</td></tr>`).join('')}</tbody></table>`}
@@ -3668,6 +3769,8 @@ function recBarHtml(n) {
   const unk = f.network ? tvRecItems(true).filter(x => !recNets(x).length).length : 0;
   return `<div class="filterbar small"><span class="muted">Filtered by</span> ${on.map(([k, l]) => `<button class="chip on" data-act="tvClear" data-v="${k}" title="Remove this filter">${esc(l)} ✕</button>`).join('')}<span class="muted">· ${n} suggestion${n === 1 ? '' : 's'}${unk && !RN.running ? ` · ${unk} left out with no network announced` : ''}</span>${wait}</div>`;
 }
+
+Object.assign(actions, { hunAll: () => { ui.hunAll = !ui.hunAll; saveUi(); render(); } });
 
 // global search
 const gq = $('#gq'), gres = $('#gres');
