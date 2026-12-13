@@ -2528,6 +2528,18 @@ const tkProgHtml = () => TS.running ? `<span class="muted">${esc(TS.msg)}</span>
 const paintTrakt = () => document.querySelectorAll('.tkProg').forEach(el => el.innerHTML = tkProgHtml());
 const epCode = (s, e) => `S${s}E${e}`;
 const epGt = (a, b) => a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]);
+/** Puts a running sync's results into the current data. If another device's copy replaced it mid-sync, keep that copy's
+    links, ignored and cleared lists (your choices) and add what was just read from Trakt. */
+function tkAdopt(d) {
+  const cur = db.sync.trakt; if (cur === d) return;
+  if (cur) for (const k of ['links', 'ignore', 'skip', 'ext', 'tried']) d[k] = cur[k] || {};
+  db.sync.trakt = d;
+}
+function tkStep(d, save) {
+  tkAdopt(d);
+  if (save) { db.updatedAt = nowIso(); persist(); }
+  if (!$('#dlg').open && (ui.tab === 'home' || (ui.tab === 'tv' && ui.tv.view === 'next'))) render();
+}
 /** Pull watched history, progress and calendar from Trakt. Only db.sync.trakt is written: your own lists are never touched. */
 async function traktSync(manual) {
   if (TS.running || !traktOn()) return;
@@ -2548,7 +2560,7 @@ async function traktSync(manual) {
         shows[ids.trakt] = { title: sh.title, year: sh.year, genres: sh.genres || old.genres || [], ids: { trakt: ids.trakt, slug: ids.slug, tvdb: ids.tvdb, imdb: ids.imdb, tmdb: ids.tmdb }, status: sh.status || '', network: sh.network || '', img: ((sh.images || {}).poster || [])[0] || old.img || '', aired, rt: sh.runtime || old.rt || 0, lib: aired, pf: old.pf || 0, watched, left: old.pAt ? Math.max(0, (old.left || 0) + (old.lib ? aired - old.lib : 0)) : Math.max(0, aired - watched), lastAt: x.last_watched_at || '', lastEp: last, lastAired: old.lastAired || null, next: old.next || null, pAt: old.pAt || '', pLast: old.pLast || '', pAired: old.pAired || 0 };
       }
       Object.values(d.links).forEach(tid => { if (tid && !shows[tid] && d.shows[tid]) shows[tid] = { ...d.shows[tid], watched: 0, left: Math.max(0, (d.shows[tid].aired || 0) - gapSkipN(tid)), lastEp: null, lastAt: '' }; });
-      d.shows = shows; d.act = actKey; d.pv = 6;
+      d.shows = shows; d.act = ''; d.pv = 6;
       // link your shows to Trakt shows: same name first, then TVmaze's TVDB/IMDb ids
       const byName = {};
       Object.values(shows).forEach(t => { const k = normName(t.title); if (!byName[k] || (t.lastAt > byName[k].lastAt)) byName[k] = t; });
@@ -2572,9 +2584,10 @@ async function traktSync(manual) {
       const mineT = new Set(db.shows.filter(s => !s.archived).map(s => String(d.links[s.id] || ''))), redo = t => t.left > 0 && t.pf !== 3 && mineT.has(String(t.ids.trakt));   // pf 3 = counted from the episode list, with the next episode's length
       const todo = Object.values(shows).filter(t => !t.pAt || redo(t) || t.pLast !== t.lastAt || t.pAired !== (t.lib || t.aired) || Date.now() - new Date(t.pAt) > (t.left > 0 ? 1 : 7) * 864e5);
       todo.sort((a, b) => redo(b) - redo(a) || (a.pAt || '').localeCompare(b.pAt || '')).splice(80);
-      i = 0; let fails = 0;
-      for (const t of todo) { TS.msg = `Checking what's next to watch… ${++i} of ${todo.length}`; paintTrakt(); try { await traktProgress(t); fails = 0; } catch (e) { if (e.status === 401) throw e; if (++fails >= 2) break; } await sleep(1100); }
+      i = 0; let fails = 0; const first = todo.filter(redo).length; tkStep(d);
+      for (const t of todo) { TS.msg = `Checking what's next to watch… ${++i} of ${todo.length}`; paintTrakt(); try { await traktProgress(t); fails = 0; } catch (e) { if (e.status === 401) throw e; if (++fails >= 2) break; } if (i === first || (i > first && i % 20 === 0)) tkStep(d, true); else if (i < first && i % 3 === 0) tkStep(d); await sleep(1100); }
       Object.values(shows).forEach(t => { if (t.pAt && t.left === 0) t.next = null; });
+      if (fails < 2 && !Object.values(shows).some(redo)) d.act = actKey;
     }
     if (manual || !d.cal || d.cal.v !== 4 || Date.now() - new Date(d.cal.at) > 6 * 3600e3) {
       TS.msg = 'Loading the episode calendar…'; paintTrakt();
@@ -2585,6 +2598,7 @@ async function traktSync(manual) {
       if (c) d.cal = { v: 4, at: nowIso(), items: [...p, ...c].filter(x => linkedT.has(String(x.show.ids.trakt)) || isoDay(new Date(x.first_aired)) >= recent).filter((x, i, a) => a.findIndex(y => y.episode.ids.trakt === x.episode.ids.trakt) === i).map(x => ({ at: x.first_aired, s: x.episode.season, e: x.episode.number, title: x.episode.title || '', type: x.episode.episode_type || '', show: x.show.title, tid: x.show.ids.trakt, net: x.show.network || '', img: ((x.show.images || {}).poster || [])[0] || '' })) };
       if (c && !pastOk) { const got = new Set(d.cal.items.map(i => i.tid + ':' + i.s + ':' + i.e)); d.cal.items.push(...keep.filter(i => calDay(i) < today() && !got.has(i.tid + ':' + i.s + ':' + i.e))); }   // a past request failed: keep what we had
     }
+    tkAdopt(d);
     let filled = 0; normalizeNetworks();
     db.shows.forEach(s => {
       if (!s.archived || s.archiveReason !== 'dropped' || s.epMode === 'date') return;
