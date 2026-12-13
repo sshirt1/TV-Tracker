@@ -2535,7 +2535,7 @@ async function traktSync(manual) {
     let act = null; try { act = await trakt('/sync/last_activities'); } catch { }
     const actKey = act && act.episodes ? String(act.episodes.watched_at) : '';
     const recent = d.at && Date.now() - new Date(d.at) < 6 * 3600e3;
-    if (manual || !recent || !actKey || actKey !== d.act || d.pv !== 4 || !Object.keys(d.shows).length) {
+    if (manual || !recent || !actKey || actKey !== d.act || d.pv !== 5 || !Object.keys(d.shows).length) {
       const w = await traktAll('/sync/watched/shows?extended=full,images');
       const shows = {};
       for (const x of w || []) {
@@ -2543,11 +2543,10 @@ async function traktSync(manual) {
         const old = d.shows[ids.trakt] || {}, aired = sh.aired_episodes || 0;
         let watched = old.pAt ? old.watched || 0 : 0, last = old.pAt ? old.lastEp || null : null;
         if (x.seasons) { watched = 0; last = null; for (const se of x.seasons) { if (!se.number) continue; for (const ep of se.episodes || []) { watched++; if (!last || epGt([se.number, ep.number], last)) last = [se.number, ep.number]; } } }
-        shows[ids.trakt] = { title: sh.title, year: sh.year, genres: sh.genres || old.genres || [], ids: { trakt: ids.trakt, slug: ids.slug, tvdb: ids.tvdb, imdb: ids.imdb, tmdb: ids.tmdb }, status: sh.status || '', network: sh.network || '', img: ((sh.images || {}).poster || [])[0] || old.img || '', aired, watched, left: Math.max(0, aired - watched), lastAt: x.last_watched_at || '', lastEp: last, lastAired: old.lastAired || null, next: old.next || null, pAt: old.pAt || '', pLast: old.pLast || '', pAired: old.pAired || 0 };
+        shows[ids.trakt] = { title: sh.title, year: sh.year, genres: sh.genres || old.genres || [], ids: { trakt: ids.trakt, slug: ids.slug, tvdb: ids.tvdb, imdb: ids.imdb, tmdb: ids.tmdb }, status: sh.status || '', network: sh.network || '', img: ((sh.images || {}).poster || [])[0] || old.img || '', aired, lib: aired, pf: old.pf || 0, watched, left: old.pAt ? Math.max(0, (old.left || 0) + (old.lib ? aired - old.lib : 0)) : Math.max(0, aired - watched), lastAt: x.last_watched_at || '', lastEp: last, lastAired: old.lastAired || null, next: old.next || null, pAt: old.pAt || '', pLast: old.pLast || '', pAired: old.pAired || 0 };
       }
-      Object.values(d.links).forEach(tid => { if (tid && !shows[tid] && d.shows[tid]) shows[tid] = { ...d.shows[tid], watched: 0, left: d.shows[tid].aired || 0, lastEp: null, lastAt: '' }; });
-      Object.values(shows).forEach(t => { t.left = Math.max(0, t.left - gapSkipN(t.ids.trakt)); });
-      d.shows = shows; d.act = actKey; d.pv = 4;
+      Object.values(d.links).forEach(tid => { if (tid && !shows[tid] && d.shows[tid]) shows[tid] = { ...d.shows[tid], watched: 0, left: Math.max(0, (d.shows[tid].aired || 0) - gapSkipN(tid)), lastEp: null, lastAt: '' }; });
+      d.shows = shows; d.act = actKey; d.pv = 5;
       // link your shows to Trakt shows: same name first, then TVmaze's TVDB/IMDb ids
       const byName = {};
       Object.values(shows).forEach(t => { const k = normName(t.title); if (!byName[k] || (t.lastAt > byName[k].lastAt)) byName[k] = t; });
@@ -2568,8 +2567,9 @@ async function traktSync(manual) {
         } catch { d.tried[s.id] = today(); }
       }
       // exact next episode for your linked shows (only the ones that changed)
-      const todo = Object.values(shows).filter(t => !t.pAt || t.pLast !== t.lastAt || t.pAired !== t.aired || Date.now() - new Date(t.pAt) > (t.left > 0 ? 1 : 7) * 864e5);
-      todo.sort((a, b) => (a.pAt || '').localeCompare(b.pAt || '')).splice(80);
+      const mineT = new Set(db.shows.filter(s => !s.archived).map(s => String(d.links[s.id] || ''))), redo = t => t.left > 0 && t.pf !== 2 && mineT.has(String(t.ids.trakt));   // pf 2 = counted from the episode list
+      const todo = Object.values(shows).filter(t => !t.pAt || redo(t) || t.pLast !== t.lastAt || t.pAired !== (t.lib || t.aired) || Date.now() - new Date(t.pAt) > (t.left > 0 ? 1 : 7) * 864e5);
+      todo.sort((a, b) => redo(b) - redo(a) || (a.pAt || '').localeCompare(b.pAt || '')).splice(80);
       i = 0; let fails = 0;
       for (const t of todo) { TS.msg = `Checking what's next to watch… ${++i} of ${todo.length}`; paintTrakt(); try { await traktProgress(t); fails = 0; } catch (e) { if (e.status === 401) throw e; if (++fails >= 2) break; } await sleep(1100); }
       Object.values(shows).forEach(t => { if (t.pAt && t.left === 0) t.next = null; });
@@ -2612,7 +2612,7 @@ function traktFill(t, p) {
   const ss = (p.seasons || []).filter(x => x.number > 0 && (x.episodes || []).length), ls = ss[ss.length - 1];
   t.lastAired = ls ? [ls.number, Math.max(...ls.episodes.map(e => e.number))] : null;
   gapApply(t, p);
-  t.pLast = t.lastAt; t.pAired = t.aired; t.pAt = nowIso();
+  t.pLast = t.lastAt; t.pAired = t.lib || t.aired; t.pf = 2; t.pAt = nowIso();
 }
 /** Trakt show id to use for date suggestions (0 = use TVmaze). */
 function traktSrcId(s) { const d = db.sync && db.sync.trakt; return traktOn() && d && d.links ? (d.links[s.id] || 0) : 0; }
@@ -3786,12 +3786,14 @@ const gapSkip = tid => (tkData().skip || {})[tid] || {};
 const gapIsSkip = (tid, s, e) => (gapSkip(tid)[s] || []).includes(e);
 const gapSkipN = tid => Object.values(gapSkip(tid)).reduce((n, l) => n + l.length, 0);
 const gapList = p => (p.seasons || []).filter(x => x.number > 0).sort((a, b) => a.number - b.number).flatMap(x => (x.episodes || []).filter(e => !e.completed).map(e => [x.number, e.number]).sort((a, b) => a[1] - b[1]));
-/** Recounts what's left on a show from Trakt's progress, leaving cleared episodes out. */
+const gapListed = p => (p.seasons || []).some(x => x.number > 0 && (x.episodes || []).length);
+/** Counts what's left from Trakt's own episode list, leaving cleared episodes out. (Trakt's "aired" totals can include
+    seasons it doesn't track for you, so totals alone can say thousands are left when nothing is.) */
 function gapApply(t, p) {
-  const tid = t.ids.trakt, d = tkData(); if (!gapSkipN(tid) || !(p.seasons || []).length) return;
+  const tid = t.ids.trakt, d = tkData(); if (!gapListed(p)) return;
   const un = gapList(p), seen = new Set(p.seasons.flatMap(x => (x.episodes || []).filter(e => e.completed).map(e => x.number + 'x' + e.number)));
   const keep = {}; Object.entries(gapSkip(tid)).forEach(([s, l]) => { const k = l.filter(e => !seen.has(s + 'x' + e)); if (k.length) keep[s] = k; });   // watched since: no longer needs clearing
-  if (Object.keys(keep).length) d.skip[tid] = keep; else delete d.skip[tid];
+  if (Object.keys(keep).length) (d.skip ||= {})[tid] = keep; else if (d.skip) delete d.skip[tid];
   const open = un.filter(([s, e]) => !gapIsSkip(tid, s, e));
   t.left = open.length;
   if (!t.left) t.next = null;
@@ -3808,6 +3810,8 @@ async function gapOpen(id) {
   try {
     const [p, ss] = await Promise.all([trakt(`/shows/${g.tid}/progress/watched?hidden=false&specials=false&count_specials=false`), trakt(`/shows/${g.tid}/seasons?extended=episodes`).catch(() => [])]);
     g.p = p; (ss || []).forEach(x => (x.episodes || []).forEach(e => { g.names[x.number + 'x' + e.number] = e.title || ''; }));
+    const now = traktFor(findShow(id));
+    if (now && now.ids.trakt === g.tid) { const was = now.left; traktFill(now, p); if (now.left !== was) mutate(() => { }, null); }   // the count on screen was out of date: fix it
     if (box()) gapPaint();
   } catch (e) { if (box()) $('#gapBox').innerHTML = `<div class="empty">Could not load the list: ${esc(e.message)}</div><div class="dlg-acts"><span class="spacer"></span><button class="btn" type="button" data-dlg="cancel">Close</button></div>`; }
 }
@@ -3820,7 +3824,8 @@ function gapPaint() {
   $('#gapBox').innerHTML = `${open.length ? `<p class="small muted" style="margin:0 0 8px">${nOld ? `${nOld === open.length ? (nOld === 1 ? 'This one comes' : 'These all come') : `The ${nOld} ticked come${nOld === 1 ? 's' : ''}`} before ${nx ? 'the next episode you have to watch' : 'the latest episode you watched'}.` : 'These are all still ahead of you, so none are ticked.'} Clearing only changes this tracker. Your Trakt history stays as it is.</p>
     <div class="toolbar" style="margin-bottom:6px"><button class="btn sm" type="button" data-dlg="gapTick" data-v="all">Select all</button><button class="btn sm" type="button" data-dlg="gapTick" data-v="">Select none</button></div>
     <div class="gaps">${seasons.map(([n, l]) => `<details ${few || seasons.length === 1 ? 'open' : ''}><summary><input type="checkbox" data-gaps="${n}" aria-label="Select all of season ${n}"> Season ${n} <span class="muted">${l.length}</span></summary>${l.map(x => `<label class="gap"><input type="checkbox" data-gap="${x[0]}x${x[1]}" ${old(x) ? 'checked' : ''}><span>${lab(x)}</span></label>`).join('')}</details>`).join('')}</div>`
-    : `<div class="empty">Nothing left to watch${gone.length ? '. The rest are cleared' : ''}.</div>`}
+    : !gapListed(g.p) ? `<div class="empty">Trakt says ${Math.max(0, (g.p.aired || 0) - (g.p.completed || 0))} episodes are left, but didn't send the list of them. Try again in a few minutes.</div>`
+    : `<div class="empty">You're caught up: nothing left to watch${gone.length ? '. The rest are cleared' : ''}.</div>`}
     ${gone.length ? `<details class="gapgone"><summary>Cleared <span class="muted">${gone.length}</span></summary><div class="gaps">${gone.map(x => `<div class="gap"><span class="grow">${lab(x)}</span><button class="btn sm ghost" type="button" data-dlg="gapBack" data-v="${x[0]}x${x[1]}">Bring back</button></div>`).join('')}</div></details>` : ''}
     <div class="dlg-acts">${gone.length ? `<button class="btn" type="button" data-dlg="gapBack" data-v="all">Bring back all</button>` : ''}<span class="spacer"></span><button class="btn" type="button" data-dlg="cancel">Close</button>${open.length ? '<button class="btn primary" type="button" data-dlg="gapClear" id="gapGo"></button>' : ''}</div>`;
   gapCount();
