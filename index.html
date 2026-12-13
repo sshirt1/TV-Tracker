@@ -186,7 +186,7 @@ td.plus .btn.sm{padding:2px 9px;min-height:26px}
 .stars i{font-style:normal;color:color-mix(in srgb,var(--muted) 30%,transparent)}
 .rate-m{display:none;margin-top:4px;white-space:nowrap}
 @media(max-width:1000px){.rate-m{display:block}.rate-w>*{display:none}}
-.cal-h{flex-wrap:wrap;row-gap:6px}
+.wk-h,.cal-h{flex-wrap:wrap;row-gap:6px}
 @media(max-width:1000px){.cal-h .sub{flex-basis:100%}.cal-h .spacer{display:none}}
 .rstars{font-size:24px;vertical-align:middle}.rstars i{position:relative;display:inline-block}.rstars b{position:absolute;top:-4px;bottom:-4px;left:0;width:50%;cursor:pointer}.rstars b+b{left:50%}
 .stars i.on{color:#e3a008}
@@ -692,11 +692,12 @@ function homeWeekHtml() {
   const d = db.sync.trakt; if (!traktOn() || !d || !d.cal) return '';
   const wk = Math.max(-3, Math.min(0, +ui.hwk || 0)), start = isoDay(new Date(Date.now() + wk * 7 * 864e5)), end = isoDay(new Date(Date.now() + (wk + 1) * 7 * 864e5)), mine = new Set(Object.values(d.links || {}).filter(Boolean).map(String));
   const wkTitle = ['Next 7 days', 'Last 7 days', '8–14 days ago', '15–21 days ago'][-wk];
-  const items = d.cal.items.filter(i => { const k = isoDay(new Date(i.at)); return k >= start && k < end && mine.has(String(i.tid)); }).sort((a, b) => wk < 0 ? cmpStr(b.at, a.at) : cmpStr(a.at, b.at));
+  const R = calRecorded(), showRec = !!ui.cs.tkRec, inWk = d.cal.items.filter(i => { const k = isoDay(new Date(i.at)); return k >= start && k < end && mine.has(String(i.tid)); }), nRec = inWk.filter(R.recorded).length;
+  const items = inWk.filter(i => showRec || !R.recorded(i)).sort((a, b) => wk < 0 ? cmpStr(b.at, a.at) : cmpStr(a.at, b.at));
   const tag = t => ({ series_premiere: 'Series premiere', season_premiere: 'Premiere', mid_season_finale: 'Mid-season finale', season_finale: 'Season finale', series_finale: 'Series finale', mid_season_premiere: 'Returns' })[t] || '';
   const day = k => { const n = daysUntil(k); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? 'Yesterday' : parseDay(k).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); };
-  return `<div class="card"><h3><span class="h-link" data-act="goComing" title="Open Coming Soon">📅 ${wkTitle}</span> <span class="wknav"><button class="btn sm ghost" data-act="hwk" data-v="-1" title="Earlier week" ${wk <= -3 ? 'disabled' : ''}>‹</button><button class="btn sm ghost" data-act="hwk" data-v="1" title="Later week" ${wk >= 0 ? 'disabled' : ''}>›</button></span> <span class="sub">${items.length} episode${items.length === 1 ? '' : 's'} of shows in your tracker</span><span class="spacer"></span><button class="btn sm" data-act="goComing">All coming soon →</button></h3>
-    ${!items.length ? `<div class="empty">${wk ? 'No episodes of your shows aired that week.' : 'No episodes of your shows in the next week.'}</div>` : `<div class="wk">${items.map(i => `<div class="wkr"><span class="when">${esc(day(isoDay(new Date(i.at))))}</span><img class="wkimg" src="${esc(tkImg(i.img))}" alt="" loading="lazy"><b class="wks">${esc(i.show)}</b><span class="muted small wke">${esc(epCode(i.s, i.e))}${i.title ? ' · ' + esc(i.title) : ''}</span>${tag(i.type) ? `<span class="kind ${i.type === 'mid_season_finale' ? 'k-midfinale' : 'k-finale'}">${tag(i.type)}</span>` : ''}</div>`).join('')}</div>`}</div>`;
+  return `<div class="card"><h3 class="wk-h"><span class="h-link" data-act="goComing" title="Open Coming Soon">📅 ${wkTitle}</span> <span class="wknav"><button class="btn sm ghost" data-act="hwk" data-v="-1" title="Earlier week" ${wk <= -3 ? 'disabled' : ''}>‹</button><button class="btn sm ghost" data-act="hwk" data-v="1" title="Later week" ${wk >= 0 ? 'disabled' : ''}>›</button></span> <span class="sub">${items.length} episode${items.length === 1 ? '' : 's'} ${showRec ? 'of shows in your tracker' : 'not recorded yet'}</span><span class="spacer"></span>${nRec ? `<button class="chip ${showRec ? 'on' : ''}" data-act="tkCalRec" title="Episodes up to your latest recorded episode are hidden unless this is on">${showRec ? '✓ ' : ''}Show recorded<span class="n">${nRec}</span></button>` : ''}<button class="btn sm" data-act="goComing" title="Open Coming Soon">All →</button></h3>
+    ${!items.length ? `<div class="empty">${nRec ? 'Everything this week is already recorded.' : wk ? 'No episodes of your shows aired that week.' : 'No episodes of your shows in the next week.'}</div>` : `<div class="wk">${items.map(i => `<div class="wkr"><span class="when">${esc(day(isoDay(new Date(i.at))))}</span><img class="wkimg" src="${esc(tkImg(i.img))}" alt="" loading="lazy"><b class="wks">${esc(i.show)}</b><span class="muted small wke">${esc(epCode(i.s, i.e))}${i.title ? ' · ' + esc(i.title) : ''}</span>${tag(i.type) ? `<span class="kind ${i.type === 'mid_season_finale' ? 'k-midfinale' : 'k-finale'}">${tag(i.type)}</span>` : ''}</div>`).join('')}</div>`}</div>`;
 }
 function renderHome() {
   return `<div class="home3">
