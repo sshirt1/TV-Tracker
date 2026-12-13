@@ -764,7 +764,8 @@ function tvList() {
   if (STATUSES[f.status]) l = l.filter(s => s.status === f.status);
   if (f.status === 'archived' && f.arch) l = l.filter(s => f.arch === 'rate' ? toRate(s) : (s.archiveReason || 'completed') === f.arch);
   if (f.fav && f.status !== 'archived') l = l.filter(s => s.favorite);
-  if (f.network) l = l.filter(s => (s.network || '(none)') === f.network);
+  if (f.status === 'archived') l = archFilter(l);
+  else if (f.network) l = l.filter(s => (s.network || '(none)') === f.network);
   if (q) l = l.filter(s => (s.name + ' ' + s.network + ' ' + s.notes).toLowerCase().includes(q));
   const keyDate = s => s.archived ? '' : s.status === 'upcoming' ? (s.returnDate || '9998') : s.status === 'airing' && s.finaleDate ? s.finaleDate : '';
   const epKey = s => { if (s.epMode === 'date') return 'D' + (s.episode || ''); const p = epParse(s.episode); return p ? 'E' + String(p[0]).padStart(4, '0') + String(p[1]).padStart(4, '0') : ''; };
@@ -786,16 +787,17 @@ function renderTV() {
       ${f.status === 'archived' ? `<div class="chips">${[['', 'All archived'], ['completed', '✓ Completed'], ['rate', '★ To rate'], ['dropped', '✕ Dropped']].map(([v, l]) => `<button class="chip ${f.arch === v ? 'on' : ''}" data-act="tvArch" data-v="${v}">${l}<span class="n">${db.shows.filter(x => v === 'rate' ? toRate(x) : x.archived && (!v || (x.archiveReason || 'completed') === v)).length}</span></button>`).join('')}</div>` : ''}
       <span class="spacer"></span>
       ${f.status === 'archived' ? '' : `<button class="chip ${f.fav ? 'on' : ''}" data-act="tvFav" title="Show only favorites">★ Favorites<span class="n">${db.shows.filter(s => s.favorite && !s.archived).length}</span></button>`}
-      <select id="tvNet" data-change="tvNet" title="Network"><option value="">All networks</option>${nets.map(n => `<option ${f.network === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+      ${f.status === 'archived' && !f.view ? archSelectsHtml() : `<select id="tvNet" data-change="tvNet" title="Network"><option value="">All networks</option>${nets.map(n => `<option ${f.network === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`}
       <input id="tvQ" type="search" placeholder="Filter shows…" value="${esc(f.q)}" data-input="tvQ">
       <button class="btn primary" data-act="addShow">+ Add show</button>
     </div>
+    ${f.status === 'archived' && !f.view ? archBarHtml(list.length) : ''}
     <div class="grid2 ${ui.tv.netsHidden ? 'side-collapsed' : ''}"><div>
       ${f.view === 'recs' ? tvRecsHtml() : f.view === 'next' ? traktNextHtml() : `${showAttn ? attentionHtml() : ''}
       <div class="card" style="padding:6px 8px">
       ${list.length ? `<table class="tvt"><thead><tr>${th('name', 'Show')}${th('ep', 'Latest episode')}<th></th>${traktOn() ? th('left', 'Watched <span class="muted" style="font-weight:400">(Trakt)</span>') : ''}${th('status', 'Status')}${f.status === 'archived' ? th('grade', 'My rating') : th('key', 'Key date')}</tr></thead><tbody>
       ${list.map(s => `<tr>
-        <td>${isDone(s) ? '' : `<button class="star ${s.favorite ? 'on' : ''}" data-act="toggleFav" data-id="${s.id}" title="${s.favorite ? 'Remove from favorites' : 'Add to favorites'}">${s.favorite ? '★' : '☆'}</button>`}<span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span>${renewBadge(s)}${s.notes ? ` <span class="muted small" title="${esc(s.notes)}">📝</span>` : ''}<a class="watch" href="${esc(showLink(s).url)}" target="_blank" rel="noopener" title="${esc(showLink(s).label)}">${showLink(s).icon}</a>${isDone(s) ? `<div class="rate-m">${rateCell(s)}</div>` : ''}</td>
+        <td>${isDone(s) ? '' : `<button class="star ${s.favorite ? 'on' : ''}" data-act="toggleFav" data-id="${s.id}" title="${s.favorite ? 'Remove from favorites' : 'Add to favorites'}">${s.favorite ? '★' : '☆'}</button>`}<span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span>${s.archived && showYear(s) ? ` <span class="muted small" title="${esc(showGenres(s).join(', '))}">${showYear(s)}</span>` : ''}${renewBadge(s)}${s.notes ? ` <span class="muted small" title="${esc(s.notes)}">📝</span>` : ''}<a class="watch" href="${esc(showLink(s).url)}" target="_blank" rel="noopener" title="${esc(showLink(s).label)}">${showLink(s).icon}</a>${isDone(s) ? `<div class="rate-m">${rateCell(s)}</div>` : ''}</td>
         <td class="ep">${epCell(s)}</td><td class="plus">${!s.archived && s.status === 'airing' ? plusBtn(s) : ''}</td>${traktOn() ? `<td class="small tkc">${traktCell(s)}</td>` : ''}
         <td>${s.archived ? `<span class="small">${s.archiveReason === 'dropped' ? '✕ Dropped' : '✓ Completed'}</span> <span class="muted small">${fmtDate((s.archivedAt || '').slice(0, 10))}</span>` : `<span class="status ro st-${s.status}" title="${esc(STATUS_HELP[s.status])}. Click the show name to change it.">${STATUSES[s.status]}</span>`}</td>
         <td class="small ${isDone(s) ? 'rate-w' : ''}">${isDone(s) ? rateCell(s) : s.archived ? '' : keyDateCell(s)}</td>
@@ -2426,7 +2428,7 @@ async function traktSync(manual) {
     let act = null; try { act = await trakt('/sync/last_activities'); } catch { }
     const actKey = act && act.episodes ? String(act.episodes.watched_at) : '';
     const recent = d.at && Date.now() - new Date(d.at) < 6 * 3600e3;
-    if (manual || !recent || !actKey || actKey !== d.act || d.pv !== 3 || !Object.keys(d.shows).length) {
+    if (manual || !recent || !actKey || actKey !== d.act || d.pv !== 4 || !Object.keys(d.shows).length) {
       const w = await traktAll('/sync/watched/shows?extended=full,images');
       const shows = {};
       for (const x of w || []) {
@@ -2434,10 +2436,10 @@ async function traktSync(manual) {
         const old = d.shows[ids.trakt] || {}, aired = sh.aired_episodes || 0;
         let watched = old.pAt ? old.watched || 0 : 0, last = old.pAt ? old.lastEp || null : null;
         if (x.seasons) { watched = 0; last = null; for (const se of x.seasons) { if (!se.number) continue; for (const ep of se.episodes || []) { watched++; if (!last || epGt([se.number, ep.number], last)) last = [se.number, ep.number]; } } }
-        shows[ids.trakt] = { title: sh.title, year: sh.year, ids: { trakt: ids.trakt, slug: ids.slug, tvdb: ids.tvdb, imdb: ids.imdb, tmdb: ids.tmdb }, status: sh.status || '', network: sh.network || '', img: ((sh.images || {}).poster || [])[0] || old.img || '', aired, watched, left: Math.max(0, aired - watched), lastAt: x.last_watched_at || '', lastEp: last, lastAired: old.lastAired || null, next: old.next || null, pAt: old.pAt || '', pLast: old.pLast || '', pAired: old.pAired || 0 };
+        shows[ids.trakt] = { title: sh.title, year: sh.year, genres: sh.genres || old.genres || [], ids: { trakt: ids.trakt, slug: ids.slug, tvdb: ids.tvdb, imdb: ids.imdb, tmdb: ids.tmdb }, status: sh.status || '', network: sh.network || '', img: ((sh.images || {}).poster || [])[0] || old.img || '', aired, watched, left: Math.max(0, aired - watched), lastAt: x.last_watched_at || '', lastEp: last, lastAired: old.lastAired || null, next: old.next || null, pAt: old.pAt || '', pLast: old.pLast || '', pAired: old.pAired || 0 };
       }
       Object.values(d.links).forEach(tid => { if (tid && !shows[tid] && d.shows[tid]) shows[tid] = { ...d.shows[tid], watched: 0, left: d.shows[tid].aired || 0, lastEp: null, lastAt: '' }; });
-      d.shows = shows; d.act = actKey; d.pv = 3;
+      d.shows = shows; d.act = actKey; d.pv = 4;
       // link your shows to Trakt shows: same name first, then TVmaze's TVDB/IMDb ids
       const byName = {};
       Object.values(shows).forEach(t => { const k = normName(t.title); if (!byName[k] || (t.lastAt > byName[k].lastAt)) byName[k] = t; });
@@ -3582,6 +3584,53 @@ function calRecorded() {
   const has = (s, i) => { if (s.epMode === 'date') return !!s.episode && calDay(i) <= s.episode; const p = epParse(s.episode); return !!p && i.s > 0 && (i.s < p[0] || (i.s === p[0] && i.e <= p[1])); };
   return { recorded: i => (by[i.tid] || []).some(s => has(s, i)), active: i => i.s > 0 && (by[i.tid] || []).some(s => !s.archived) };
 }
+
+/* ================= Archived shows: filter by network, premiere year, rating and genre ================= */
+/* Genres and years come from Trakt; shows it doesn't have fall back to what TMDB / TVmaze already told us. */
+const TMDB_TV_GENRES = { 10759: ['Action', 'Adventure'], 16: ['Animation'], 35: ['Comedy'], 80: ['Crime'], 99: ['Documentary'], 18: ['Drama'], 10751: ['Family'], 10762: ['Children'], 9648: ['Mystery'], 10763: ['News'], 10764: ['Reality'], 10765: ['Science Fiction', 'Fantasy'], 10766: ['Soap'], 10767: ['Talk Show'], 10768: ['War'], 37: ['Western'] };
+const genreName = g => String(g).split(/[-\s]+/).map(w => w && w[0].toUpperCase() + w.slice(1)).join(' ');
+function showGenres(s) {
+  const t = traktFor(s); if (t && t.genres && t.genres.length) return t.genres.map(genreName);
+  const p = (db.sync.tvPeople || {})[(db.sync.tvTmdb || {})[s.id]];
+  return p && p.g ? [...new Set(p.g.flatMap(g => TMDB_TV_GENRES[g] || []))] : [];
+}
+const showYear = s => { const t = traktFor(s); return (t && +t.year) || +String((s.tvmaze && s.tvmaze.premiered) || '').slice(0, 4) || 0; };
+const tvGradeTest = (s, v) => v === 'none' ? !s.grade : !s.grade ? false : v[0] === '=' ? +s.grade === +v.slice(1) : +s.grade >= +v;
+const tvGradeLabel = v => v === 'none' ? 'Not rated' : v[0] === '=' ? v.slice(1) + '★' : v + '★ and up';
+/** Applies the archive filters; `skip` leaves one out, so each menu can count what it would show. */
+function archFilter(l, skip) {
+  const f = ui.tv;
+  if (f.network && skip !== 'network') l = l.filter(s => (s.network || '(none)') === f.network);
+  if (f.genre && skip !== 'genre') l = l.filter(s => showGenres(s).includes(f.genre));
+  if (f.y1 && skip !== 'year') l = l.filter(s => showYear(s) >= +f.y1);
+  if (f.y2 && skip !== 'year') l = l.filter(s => showYear(s) && showYear(s) <= +f.y2);
+  if (f.grade && f.arch !== 'dropped' && skip !== 'grade') l = l.filter(s => isDone(s) && tvGradeTest(s, f.grade));
+  return l;
+}
+const archBase = () => { const f = ui.tv, q = f.q.trim().toLowerCase(); return db.shows.filter(s => s.archived && (!f.arch || (f.arch === 'rate' ? toRate(s) : (s.archiveReason || 'completed') === f.arch)) && (!q || (s.name + ' ' + s.network + ' ' + s.notes).toLowerCase().includes(q))); };
+const countBy = (l, fn) => { const m = new Map(); l.forEach(s => fn(s).forEach(k => m.set(k, (m.get(k) || 0) + 1))); return m; };
+function archSelectsHtml() {
+  const f = ui.tv, base = archBase(), opt = (v, label, n, cur) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''}>${esc(label)}${n == null ? '' : ` (${n})`}</option>`;
+  const menu = (id, title, all, cur, m) => { if (cur && !m.has(cur)) m.set(cur, 0); return `<select id="${id}" data-change="${id}" title="${title}"><option value="">${all}</option>${[...m].sort((a, b) => cmpStr(a[0].toLowerCase(), b[0].toLowerCase())).map(([k, n]) => opt(k, k, n, cur)).join('')}</select>`; };
+  const rl = archFilter(base, 'grade').filter(isDone), up = ['4.5', '4', '3.5', '3', '2.5', '2'];
+  return menu('tvNet', 'Network', 'All networks', f.network, countBy(archFilter(base, 'network'), s => [s.network || '(none)']))
+    + menu('tvGenre', 'Genre', 'All genres', f.genre, countBy(archFilter(base, 'genre'), showGenres))
+    + (f.arch === 'dropped' ? '' : `<select id="tvGrade" data-change="tvGrade" title="My rating"><option value="">Any rating</option><optgroup label="At least">${up.map(g => opt(g, tvGradeLabel(g), rl.filter(s => tvGradeTest(s, g)).length, f.grade)).join('')}</optgroup><optgroup label="Exactly">${GRADES.map(g => opt('=' + g, g + '★', rl.filter(s => tvGradeTest(s, '=' + g)).length, f.grade)).join('')}${opt('none', 'Not rated', rl.filter(s => !s.grade).length, f.grade)}</optgroup></select>`)
+    + `<span class="yr"><input id="tvY1" type="number" min="1900" max="2100" placeholder="From year" value="${esc(f.y1 || '')}" data-change="tvY1" title="Premiered in or after"><span class="muted">–</span><input id="tvY2" type="number" min="1900" max="2100" placeholder="To year" value="${esc(f.y2 || '')}" data-change="tvY2" title="Premiered in or before"></span>`;
+}
+function archBarHtml(n) {
+  const f = ui.tv, on = [f.network && ['network', f.network], f.genre && ['genre', f.genre], f.grade && f.arch !== 'dropped' && ['grade', tvGradeLabel(f.grade)], (f.y1 || f.y2) && ['year', f.y1 && f.y2 ? `${f.y1}–${f.y2}` : f.y1 ? `${f.y1} and later` : `up to ${f.y2}`], f.q.trim() && ['q', `“${f.q.trim()}”`]].filter(Boolean);
+  if (!on.length) return '';
+  const base = archBase(), noG = f.genre ? archFilter(base, 'genre').filter(s => !showGenres(s).length).length : 0, noY = f.y1 || f.y2 ? archFilter(base, 'year').filter(s => !showYear(s)).length : 0;
+  return `<div class="filterbar small"><span class="muted">Filtered by</span> ${on.map(([k, l]) => `<button class="chip on" data-act="tvClear" data-v="${k}" title="Remove this filter">${esc(l)} ✕</button>`).join('')} <button class="btn sm ghost" data-act="tvClear" data-v="all">Clear all</button><span class="muted">· ${n} show${n === 1 ? '' : 's'}${noG ? ` · ${noG} left out with no genre info` : ''}${noY ? ` · ${noY} left out with no year` : ''}</span></div>`;
+}
+Object.assign(actions, {
+  tvClear: d => { const f = ui.tv, all = d.v === 'all'; ['network', 'genre', 'grade', 'q'].forEach(k => { if (all || d.v === k) f[k] = ''; }); if (all || d.v === 'year') { f.y1 = ''; f.y2 = ''; } saveUi(); render(); },
+});
+Object.assign(changes, {
+  tvGenre: v => { ui.tv.genre = v; }, tvGrade: v => { ui.tv.grade = v; },
+  tvY1: v => { ui.tv.y1 = v && +v > 1800 ? String(+v) : ''; }, tvY2: v => { ui.tv.y2 = v && +v > 1800 ? String(+v) : ''; },
+});
 
 // global search
 const gq = $('#gq'), gres = $('#gres');
