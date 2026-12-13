@@ -3880,17 +3880,9 @@ Object.assign(dlgActions, {
 });
 Object.assign(actions, { tkGaps: d => gapOpen(d.id) });
 
-/* ================= Length of the next episode =================
-   Trakt's length for that episode, or the show's usual length if it has none. Broadcast shows are often listed by their
-   time slot (30, 60, 90…), which includes ads: those are cut to about 70%. Everything else loses about 5% for intro and credits. */
-const RT_AD_NETS = /^(abc|nbc|cbs|fox|the cw|ctv|cbc|cbc television|global|citytv|comedy central|bravo|tlc|a&e|usa|usa network|tbs|tnt|fx|fxx|syfy|game show network|gsn|mtv|vh1|e!|hgtv|food network|history|discovery|discovery channel|tv land|freeform|lifetime|amc|univision|telemundo|itv|itv1|itv2|channel 4|e4|channel 5|pop|pop tv)$/i;
-function nextLen(s, t) {
-  if (!t || !t.next) return null;
-  const own = t.next.rt, raw = own || t.rt; if (!raw) return null;
-  const slot = raw % 30 === 0 && RT_AD_NETS.test(netNorm(t.network || s.network)), min = Math.max(1, Math.round(raw * (slot ? 0.7 : 0.95)));
-  return { min, tip: `Trakt lists ${own ? 'this episode' : 'this show'} at ${raw} min. This is an estimate without ${slot ? 'ads, ' : ''}intro and credits.` };
-}
-const nextLenHtml = (s, t, cls = '', pre = '') => { const l = nextLen(s, t); return l ? `<span class="muted small ${cls}" title="${esc(l.tip)}">${pre}~${l.min} min</span>` : ''; };
+/* ================= Length of the next episode: Trakt's number for it, or the show's usual length if it has none ================= */
+const nextLen = t => (t && t.next && (t.next.rt || t.rt)) || 0;
+const nextLenHtml = (s, t, cls = '', pre = '') => nextLen(t) ? `<span class="muted small ${cls}">${pre}${nextLen(t)} min</span>` : '';
 
 // global search
 const gq = $('#gq'), gres = $('#gres');
