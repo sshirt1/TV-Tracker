@@ -430,7 +430,7 @@ const S = { dir: null, dirPerm: 'none', lastLocalSave: 0, lastFileSave: 0, fileE
 const FSA = typeof window.showDirectoryPicker === 'function';
 let ui = { tab: 'home', tv: { status: 'active', fav: false, network: '', q: '', sort: 'name' }, mv: { view: 'watched', grade: '', genre: '', y1: '', y2: '', role: 'cast', psort: 'count', q: '', sort: 'order' }, cm: { view: 'all', q: '', sort: 'order' }, cs: { kind: 'all' } };
 ui.tv.allNets ??= false; ui.tv.arch ??= ''; if (ui.tv.sort === 'network') ui.tv.sort = 'name'; ui.tv.view ??= '';
-try { const u = JSON.parse(localStorage.getItem('mt-ui') || 'null'); if (u) ui = { ...ui, ...u, tv: { ...ui.tv, ...u.tv }, mv: { ...ui.mv, ...u.mv }, cm: { ...ui.cm, ...u.cm }, cs: { ...ui.cs, ...u.cs } }; } catch { }
+try { const u = JSON.parse(localStorage.getItem('mt-ui') || 'null'); if (u) ui = { ...ui, ...u, tv: { ...ui.tv, ...u.tv }, mv: { ...ui.mv, ...u.mv }, cm: { ...ui.cm, ...u.cm }, cs: { ...ui.cs, ...u.cs, tkDays: 14 } }; } catch { }
 const saveUi = () => { try { localStorage.setItem('mt-ui', JSON.stringify(ui)); } catch { } };
 
 /* ================= IndexedDB ================= */
@@ -688,15 +688,29 @@ function homeUpNextHtml() {
       <td class="nw">${!s.archived && s.status === 'airing' ? plusBtn(s) : ''}</td>
       <td class="nw" style="text-align:right">${t.next ? `<button class="btn sm primary" data-act="tkWatched" data-id="${s.id}" title="Mark ${esc(epCode(t.next.s, t.next.e))}${t.next.title ? ' “' + esc(t.next.title) + '”' : ''} watched on Trakt">✓ ${esc(epCode(t.next.s, t.next.e))}</button>` : ''}</td></tr>`).join('')}</tbody></table>`}</div>`;
 }
+/** Home, right side: what aired in the past 2 months and isn't recorded yet, then today and tomorrow. "Show recorded" switches to week-by-week. */
+function homeMissedHtml(d) {
+  const R = calRecorded(), from = twoMonthsAgo(), t = today(), tm = tomorrow();
+  const l = d.cal.items.filter(i => { const k = calDay(i); return k >= from && k <= tm && R.active(i) && !R.recorded(i); }).sort((a, b) => cmpStr(a.at, b.at));
+  const aired = l.filter(i => calDay(i) < t), next = l.filter(i => calDay(i) >= t);
+  const tag = x => ({ series_premiere: 'Series premiere', season_premiere: 'Premiere', mid_season_finale: 'Mid-season finale', season_finale: 'Season finale', series_finale: 'Series finale', mid_season_premiere: 'Returns' })[x] || '';
+  const day = k => { const n = daysUntil(k); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? 'Yesterday' : parseDay(k).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); };
+  const row = i => `<div class="wkr"><span class="when">${esc(day(calDay(i)))}</span><img class="wkimg" src="${esc(tkImg(i.img))}" alt="" loading="lazy"><b class="wks">${esc(i.show)}</b><span class="muted small wke">${esc(epCode(i.s, i.e))}${i.title ? ' · ' + esc(i.title) : ''}</span>${tag(i.type) ? `<span class="kind ${i.type === 'mid_season_finale' ? 'k-midfinale' : 'k-finale'}">${tag(i.type)}</span>` : ''}</div>`;
+  const list = (x, none) => x.length ? `<div class="wk">${x.map(row).join('')}</div>` : `<div class="muted small" style="padding:4px 6px">${none}</div>`;
+  return `<div class="card"><h3 class="wk-h"><span class="h-link" data-act="goComing" title="Open Coming Soon">📅 Not recorded yet</span> <span class="sub">past 2 months, then today and tomorrow</span><span class="spacer"></span><button class="chip" data-act="tkCalRec" title="Go week by week, including episodes you've recorded">Show recorded</button><button class="btn sm" data-act="goComing" title="Open Coming Soon">All →</button></h3>
+    <div class="tk-day">Aired <span class="muted small">${aired.length}</span></div>${list(aired, 'Everything from the past 2 months is recorded.')}
+    <div class="tk-day">Today and tomorrow <span class="muted small">${next.length}</span></div>${list(next, 'Nothing new today or tomorrow.')}</div>`;
+}
 function homeWeekHtml() {
   const d = db.sync.trakt; if (!traktOn() || !d || !d.cal) return '';
+  if (!ui.cs.tkRec) return homeMissedHtml(d);
   const wk = Math.max(-3, Math.min(0, +ui.hwk || 0)), start = isoDay(new Date(Date.now() + wk * 7 * 864e5)), end = isoDay(new Date(Date.now() + (wk + 1) * 7 * 864e5)), mine = new Set(Object.values(d.links || {}).filter(Boolean).map(String));
   const wkTitle = ['Next 7 days', 'Last 7 days', '8–14 days ago', '15–21 days ago'][-wk];
   const R = calRecorded(), showRec = !!ui.cs.tkRec, inWk = d.cal.items.filter(i => { const k = isoDay(new Date(i.at)); return k >= start && k < end && mine.has(String(i.tid)); }), nRec = inWk.filter(R.recorded).length;
   const items = inWk.filter(i => showRec || !R.recorded(i)).sort((a, b) => wk < 0 ? cmpStr(b.at, a.at) : cmpStr(a.at, b.at));
   const tag = t => ({ series_premiere: 'Series premiere', season_premiere: 'Premiere', mid_season_finale: 'Mid-season finale', season_finale: 'Season finale', series_finale: 'Series finale', mid_season_premiere: 'Returns' })[t] || '';
   const day = k => { const n = daysUntil(k); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? 'Yesterday' : parseDay(k).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); };
-  return `<div class="card"><h3 class="wk-h"><span class="h-link" data-act="goComing" title="Open Coming Soon">📅 ${wkTitle}</span> <span class="wknav"><button class="btn sm ghost" data-act="hwk" data-v="-1" title="Earlier week" ${wk <= -3 ? 'disabled' : ''}>‹</button><button class="btn sm ghost" data-act="hwk" data-v="1" title="Later week" ${wk >= 0 ? 'disabled' : ''}>›</button></span> <span class="sub">${items.length} episode${items.length === 1 ? '' : 's'} ${showRec ? 'of shows in your tracker' : 'not recorded yet'}</span><span class="spacer"></span>${nRec ? `<button class="chip ${showRec ? 'on' : ''}" data-act="tkCalRec" title="Episodes up to your latest recorded episode are hidden unless this is on">${showRec ? '✓ ' : ''}Show recorded<span class="n">${nRec}</span></button>` : ''}<button class="btn sm" data-act="goComing" title="Open Coming Soon">All →</button></h3>
+  return `<div class="card"><h3 class="wk-h"><span class="h-link" data-act="goComing" title="Open Coming Soon">📅 ${wkTitle}</span> <span class="wknav"><button class="btn sm ghost" data-act="hwk" data-v="-1" title="Earlier week" ${wk <= -3 ? 'disabled' : ''}>‹</button><button class="btn sm ghost" data-act="hwk" data-v="1" title="Later week" ${wk >= 0 ? 'disabled' : ''}>›</button></span> <span class="sub">${items.length} episode${items.length === 1 ? '' : 's'} ${showRec ? 'of shows in your tracker' : 'not recorded yet'}</span><span class="spacer"></span>${nRec || showRec ? `<button class="chip ${showRec ? 'on' : ''}" data-act="tkCalRec" title="Episodes up to your latest recorded episode are hidden unless this is on">${showRec ? '✓ ' : ''}Show recorded<span class="n">${nRec}</span></button>` : ''}<button class="btn sm" data-act="goComing" title="Open Coming Soon">All →</button></h3>
     ${!items.length ? `<div class="empty">${nRec ? 'Everything this week is already recorded.' : wk ? 'No episodes of your shows aired that week.' : 'No episodes of your shows in the next week.'}</div>` : `<div class="wk">${items.map(i => `<div class="wkr"><span class="when">${esc(day(isoDay(new Date(i.at))))}</span><img class="wkimg" src="${esc(tkImg(i.img))}" alt="" loading="lazy"><b class="wks">${esc(i.show)}</b><span class="muted small wke">${esc(epCode(i.s, i.e))}${i.title ? ' · ' + esc(i.title) : ''}</span>${tag(i.type) ? `<span class="kind ${i.type === 'mid_season_finale' ? 'k-midfinale' : 'k-finale'}">${tag(i.type)}</span>` : ''}</div>`).join('')}</div>`}</div>`;
 }
 function renderHome() {
@@ -2450,11 +2464,14 @@ async function traktSync(manual) {
       for (const t of todo) { TS.msg = `Checking what's next to watch… ${++i} of ${todo.length}`; paintTrakt(); try { await traktProgress(t); fails = 0; } catch (e) { if (e.status === 401) throw e; if (++fails >= 2) break; } await sleep(1100); }
       Object.values(shows).forEach(t => { if (t.pAt && t.left === 0) t.next = null; });
     }
-    if (manual || !d.cal || d.cal.v !== 3 || Date.now() - new Date(d.cal.at) > 6 * 3600e3) {
+    if (manual || !d.cal || d.cal.v !== 4 || Date.now() - new Date(d.cal.at) > 6 * 3600e3) {
       TS.msg = 'Loading the episode calendar…'; paintTrakt();
       const c = await trakt(`/calendars/my/shows/${today()}/33?extended=full,images`).catch(e => { if (e.status === 401) throw e; return null; });
-      const p = c ? await sleep(1100).then(() => trakt(`/calendars/my/shows/${isoDay(new Date(Date.now() - 21 * 864e5))}/21?extended=full,images`)).catch(() => []) : null;
-      if (c) d.cal = { v: 3, at: nowIso(), items: [...(p || []), ...c].filter((x, i, a) => a.findIndex(y => y.episode.ids.trakt === x.episode.ids.trakt) === i).map(x => ({ at: x.first_aired, s: x.episode.season, e: x.episode.number, title: x.episode.title || '', type: x.episode.episode_type || '', show: x.show.title, tid: x.show.ids.trakt, net: x.show.network || '', img: ((x.show.images || {}).poster || [])[0] || '' })) };
+      const keep = d.cal ? d.cal.items : [], p = []; let pastOk = true;
+      if (c) for (const back of [62, 31]) { try { await sleep(1100); p.push(...await trakt(`/calendars/my/shows/${isoDay(new Date(Date.now() - back * 864e5))}/31?extended=full,images`)); } catch (e) { if (e.status === 401) throw e; pastOk = false; } }
+      const linkedT = new Set(Object.values(d.links || {}).filter(Boolean).map(String)), recent = isoDay(new Date(Date.now() - 21 * 864e5));
+      if (c) d.cal = { v: 4, at: nowIso(), items: [...p, ...c].filter(x => linkedT.has(String(x.show.ids.trakt)) || isoDay(new Date(x.first_aired)) >= recent).filter((x, i, a) => a.findIndex(y => y.episode.ids.trakt === x.episode.ids.trakt) === i).map(x => ({ at: x.first_aired, s: x.episode.season, e: x.episode.number, title: x.episode.title || '', type: x.episode.episode_type || '', show: x.show.title, tid: x.show.ids.trakt, net: x.show.network || '', img: ((x.show.images || {}).poster || [])[0] || '' })) };
+      if (c && !pastOk) { const got = new Set(d.cal.items.map(i => i.tid + ':' + i.s + ':' + i.e)); d.cal.items.push(...keep.filter(i => calDay(i) < today() && !got.has(i.tid + ':' + i.s + ':' + i.e))); }   // a past request failed: keep what we had
     }
     let filled = 0; normalizeNetworks();
     db.shows.forEach(s => {
@@ -2540,10 +2557,10 @@ function traktNextHtml() {
 /* ---------- episode calendar (Coming Soon tab) ---------- */
 function traktCalHtml() {
   const d = db.sync.trakt; if (!traktOn() || !d || !d.cal) return '';
-  const days = [33, -14].includes(ui.cs.tkDays) ? ui.cs.tkDays : 14, past = days < 0, end = isoDay(new Date(Date.now() + days * 864e5)), mine = new Set(Object.values(d.links || {}).filter(Boolean).map(String));
-  const inWin = d.cal.items.filter(i => { const day = isoDay(new Date(i.at)); return past ? day >= end && day < today() : day >= today() && day <= end; });
+  const days = [33, -14].includes(ui.cs.tkDays) ? ui.cs.tkDays : 14, past = days < 0, long = past && !ui.cs.tkRec, end = long ? twoMonthsAgo() : isoDay(new Date(Date.now() + days * 864e5)), mine = new Set(Object.values(d.links || {}).filter(Boolean).map(String));
+  const R = calRecorded(), inWin = d.cal.items.filter(i => { const day = isoDay(new Date(i.at)); if (long && !R.active(i)) return false; return past ? day >= end && day < today() : day >= today() && day <= end; });
   const others = inWin.filter(i => !mine.has(String(i.tid))), otherShows = new Set(others.map(i => i.tid)).size;
-  const R = calRecorded(), showRec = !!ui.cs.tkRec, inList = inWin.filter(i => !ui.cs.tkMine || mine.has(String(i.tid))), nRec = inList.filter(R.recorded).length;
+  const showRec = !!ui.cs.tkRec, inList = inWin.filter(i => !ui.cs.tkMine || mine.has(String(i.tid))), nRec = inList.filter(R.recorded).length;
   const back = isoDay(new Date(Date.now() - 14 * 864e5)), missed = past ? [] : d.cal.items.filter(i => calDay(i) >= back && calDay(i) < today() && R.active(i) && !R.recorded(i)).sort((a, b) => cmpStr(a.at, b.at));
   const items = inList.filter(i => showRec || !R.recorded(i)).sort((a, b) => past ? cmpStr(b.at, a.at) : cmpStr(a.at, b.at));
   const groups = new Map(); items.forEach(i => { const k = isoDay(new Date(i.at)); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(i); });
@@ -2555,10 +2572,10 @@ function traktCalHtml() {
   const row = (i, when) => `<div class="soon-item"><span class="when">${esc(when || time(i))}</span>${tag(i.type) ? `<span class="kind ${i.type === 'mid_season_finale' ? 'k-midfinale' : 'k-finale'}">${tag(i.type)}</span>` : ''}<span class="grow"><b>${esc(i.show)}</b> <span class="muted small">${esc(epCode(i.s, i.e))}${i.title ? ' · ' + esc(i.title) : ''}${i.net ? ' · ' + esc(i.net) : ''}</span></span></div>`;
   const hideTip = ui.cs.tkMine ? `Showing only shows in your tracker. Click to also show the ${otherShows} you follow on Trakt but haven't added here.` : `Hide the ${otherShows} show${otherShows > 1 ? 's' : ''} you follow on Trakt but haven't added to your tracker`;
   return `<div class="card"><h3 class="cal-h">📺&nbsp;Every upcoming episode <span class="sub">from Trakt: every show you watch or follow there</span><span class="spacer"></span>
-      <span class="seg-mini">${[[-14, '← Past 2 weeks'], [14, 'Next 2 weeks'], [33, 'Next month']].map(([n, l]) => `<button class="chip ${days === n ? 'on' : ''}" data-act="tkCalDays" data-v="${n}">${l}</button>`).join('')}</span>
+      <span class="seg-mini">${[[-14, showRec ? '← Past 2 weeks' : '← Past 2 months'], [14, 'Next 2 weeks'], [33, 'Next month']].map(([n, l]) => `<button class="chip ${days === n ? 'on' : ''}" data-act="tkCalDays" data-v="${n}">${l}</button>`).join('')}</span>
       ${otherShows || ui.cs.tkMine ? `<button class="chip ${ui.cs.tkMine ? 'on' : ''}" data-act="tkCalMine" title="${esc(hideTip)}">${ui.cs.tkMine ? '✓ ' : ''}Only shows in my tracker</button>` : ''}
-      ${nRec || showRec ? `<button class="chip ${showRec ? 'on' : ''}" data-act="tkCalRec" title="Episodes up to your latest recorded episode are hidden unless this is on">${showRec ? '✓ ' : ''}Show recorded<span class="n">${nRec}</span></button>` : ''}</h3>
-    <div class="small muted" style="margin:-4px 0 8px">${items.length} episode${items.length === 1 ? '' : 's'} in the ${past ? 'past 2 weeks' : days === 14 ? 'next 2 weeks' : 'next month'}${ui.cs.tkMine && others.length ? ` · ${others.length} hidden from show${otherShows > 1 ? 's' : ''} not in your tracker` : !ui.cs.tkMine && otherShows ? ` · includes ${otherShows} show${otherShows > 1 ? 's' : ''} you follow on Trakt but haven't added here` : ''}</div>
+      ${nRec || showRec || past ? `<button class="chip ${showRec ? 'on' : ''}" data-act="tkCalRec" title="Episodes up to your latest recorded episode are hidden unless this is on">${showRec ? '✓ ' : ''}Show recorded${long ? '' : `<span class="n">${nRec}</span>`}</button>` : ''}</h3>
+    <div class="small muted" style="margin:-4px 0 8px">${items.length} episode${items.length === 1 ? '' : 's'} ${long ? 'not recorded yet, from the past 2 months' : 'in the ' + (past ? 'past 2 weeks' : days === 14 ? 'next 2 weeks' : 'next month')}${ui.cs.tkMine && others.length ? ` · ${others.length} hidden from show${otherShows > 1 ? 's' : ''} not in your tracker` : !ui.cs.tkMine && otherShows ? ` · includes ${otherShows} show${otherShows > 1 ? 's' : ''} you follow on Trakt but haven't added here` : ''}</div>
     ${missed.length ? `<div class="tk-day">Aired, not recorded yet <span class="muted small">${missed.length} from the past 2 weeks</span></div>${csPosters() ? `<div class="csgrid">${missed.map(i => tile(i, label(calDay(i)).replace(/^\w+, /, ''))).join('')}</div>` : `<div class="soon">${missed.map(i => row(i, label(calDay(i)).replace(/^\w+, /, ''))).join('')}</div>`}` : ''}
     ${!items.length ? `<div class="empty">${nRec && !showRec ? 'Everything in this window is already recorded.' : 'No episodes in this window.'}</div>` : [...groups.entries()].map(([k, l]) => `<div class="tk-day">${esc(label(k))}</div>${csPosters() ? `<div class="csgrid">${l.map(i => tile(i)).join('')}</div>` : `<div class="soon">${l.map(i => row(i)).join('')}</div>`}`).join('')}
   </div>`;
@@ -2657,7 +2674,7 @@ Object.assign(actions, {
   tkUnarchive: d => actions.unarchive(d),
   tkArchive: d => archiveDialog(findShow(d.id)),
   tkAhead: d => { const s = findShow(d.id), t = traktFor(s); if (!t || !t.lastEp) return; const code = epCode(...t.lastEp); mutate(() => { s.episode = code; s.updatedAt = nowIso(); }, `${s.name} → latest aired ${code}`); },
-  tkCalRec: () => { ui.cs.tkRec = !ui.cs.tkRec; saveUi(); render(); },
+  tkCalRec: () => { ui.cs.tkRec = !ui.cs.tkRec; if (ui.cs.tkRec) ui.hwk = -1; saveUi(); render(); },
   tkCalMine: () => { ui.cs.tkMine = !ui.cs.tkMine; saveUi(); render(); },
   tkCalDays: () => { ui.cs.tkDays = (ui.cs.tkDays || 14) === 14 ? 33 : 14; saveUi(); render(); },
 });
@@ -3557,6 +3574,8 @@ function setGrade(id, g) {
 Object.assign(actions, { rateShow: d => setGrade(d.id, d.v) });
 
 /* ---------- Coming Soon: which calendar episodes are already recorded in the tracker ---------- */
+const twoMonthsAgo = () => { const x = new Date(); x.setDate(x.getDate() - 61); return isoDay(x); };
+const tomorrow = () => { const x = new Date(); x.setDate(x.getDate() + 1); return isoDay(x); };
 const calDay = i => isoDay(new Date(i.at));
 function calRecorded() {
   const by = {}; Object.entries((db.sync.trakt || {}).links || {}).forEach(([id, tid]) => { const s = tid && findShow(id); if (s) (by[tid] ||= []).push(s); });
