@@ -329,6 +329,22 @@ dialog h2{margin:0 0 14px;font-size:17px}
 .hsdet h4{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:14px}
 .hsl td{padding:4px 6px}
 .card.shut>:not(h3){display:none!important}.card.shut>h3{margin-bottom:0}
+.tagrow{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center;vertical-align:middle;max-width:100%}
+.tagp{border:0;font:inherit;font-size:11.5px;line-height:1.3;padding:2px 8px;border-radius:99px;background:var(--accent-soft);color:var(--accent);cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tagp:hover{text-decoration:underline}
+.tagedit{border:1px dashed var(--line);border-radius:99px;background:none;font:inherit;font-size:11.5px;line-height:1.3;padding:1px 7px;cursor:pointer;color:var(--muted);white-space:nowrap}.tagedit:hover,.tagedit:focus-visible{color:var(--accent);border-color:var(--accent)}
+.tagbtn{font-weight:400}.tagbtn.has{border-color:var(--accent);color:var(--accent)}
+.card h3 .tagbtn,.card h3 .tagon{font-size:12px;padding:3px 10px;margin-left:6px;font-weight:400}.card h3 .tagjoin{margin-left:6px;font-weight:400}
+#tagPop{position:absolute;z-index:60;width:290px;max-width:calc(100vw - 16px);background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.18);padding:10px}
+#tagPop[hidden]{display:none}
+.tp-h{font-size:13px;margin:0 2px 8px}.tp-q{width:100%}.tp-l{max-height:230px;overflow:auto;margin:8px 0}
+.tp-r{display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border-radius:7px;cursor:pointer;font-size:14px;text-align:left}.tp-r span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}.tp-r .n{color:var(--muted);font-size:12px}
+.tp-r:hover,.tp-r.hi{background:var(--accent-soft)}.tp-new{border:0;background:none;color:var(--accent);font:inherit;font-size:14px}
+.tp-none{padding:6px 8px}.tp-f{display:flex;flex-wrap:wrap;gap:6px;align-items:center;border-top:1px solid var(--line);padding-top:8px}.tp-f .spacer{flex:1}
+.seg-mini2{display:flex;flex:1 1 100%;border:1px solid var(--line);border-radius:8px;overflow:hidden}.seg-mini2 button{flex:1;border:0;background:none;color:var(--ink);font:inherit;font-size:12.5px;padding:5px 8px;cursor:pointer}.seg-mini2 button.on{background:var(--accent-soft);color:var(--accent)}
+.tagfield [name=tagNew]{width:100%}.tf-l{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;max-height:130px;overflow:auto}.tf-l:empty{display:none}
+.tf{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:3px 10px;font:inherit;font-size:13px;color:var(--ink);background:none;cursor:pointer}.tf.hi{border-color:var(--accent);background:var(--accent-soft)}
+.tagman{max-height:50vh;overflow:auto}.tm-r{display:flex;align-items:center;gap:10px;margin-bottom:8px}.tm-r input[type=text]{flex:1;min-width:0}.tm-r>*{white-space:nowrap}
+@media (hover:none){.tagedit{padding:4px 12px}.tagp{padding:4px 10px}.tp-r{padding:9px 8px}}
 </style>
 <style>
 #auth{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px}
@@ -553,7 +569,7 @@ function validData(d) { return d && typeof d === 'object' && Array.isArray(d.sho
 function migrate(d) {
   d.app = 'media-tracker'; d.schema = 3;
   d.sync ||= {}; d.sync.spIgnore ||= []; d.sync.updates ||= []; d.sync.dismissed ||= []; d.sync.lastCheck ||= null; d.updatedAt = d.updatedAt || nowIso();
-  d.shows.forEach(s => { s.id ||= uid(); s.status = STATUSES[s.status] ? s.status : 'airing'; if (s.favorite === undefined) s.favorite = Number(s.tier) === 1; s.favorite = !!s.favorite; delete s.tier; s.notes ||= ''; s.network ||= ''; s.episode ||= ''; s.archived = !!s.archived; s.grade ||= null; retireFavorite(s);
+  d.shows.forEach(s => { s.id ||= uid(); s.status = STATUSES[s.status] ? s.status : 'airing'; if (s.favorite === undefined) s.favorite = Number(s.tier) === 1; s.favorite = !!s.favorite; delete s.tier; s.notes ||= ''; s.tags = Array.isArray(s.tags) ? s.tags : []; s.network ||= ''; s.episode ||= ''; s.archived = !!s.archived; s.grade ||= null; retireFavorite(s);
     if (s.epMode !== 'date' && s.epMode !== 'number') s.epMode = /^\d{4}-\d{2}-\d{2}$/.test(s.episode) ? 'date' : 'number';
     const se = (epParse(s.episode) || [0])[0];
     if (s.renewedThrough === undefined) { const m = /renewed through season (\d+)/i.exec(s.notes); s.renewedThrough = m ? +m[1] : ((s.renewedWhileAiring || s.status === 'renewed') && se ? se + 1 : null); }
@@ -741,6 +757,7 @@ function render() {
   if (ui.tab === 'data') fillBackupList();
   paintBadge();
   if (fid) { const el = document.getElementById(fid); if (el) { el.focus(); if (sel) try { el.setSelectionRange(...sel); } catch { } } }
+  if (TP) tagPaint();
   renderStatus();
 }
 
@@ -787,10 +804,10 @@ function statsHtml() {
 }
 function homeUpNextHtml() {
   if (!traktOn()) return '';
-  const l = traktUpNext().sort((a, b) => cmpStr(b[1].lastAt, a[1].lastAt));
-  return `<div class="card"><h3><span class="h-link" data-act="goUpNext" title="Open Up next on the TV tab">▶ Not caught up</span> <span class="sub">${l.length} show${l.length === 1 ? '' : 's'} with episodes left · most recently watched first</span></h3>
-    ${!l.length ? '<div class="empty">You are caught up on every show. 🎉</div>' : `<table class="hun ${ui.hunAll ? '' : 'few'}"><thead><tr><th>Show</th><th>Latest aired</th><th></th><th style="text-align:right">Length</th><th style="text-align:right">Next to watch (Trakt)</th></tr></thead><tbody>${l.map(([s, t]) => `<tr>
-      <td><span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span> <span class="muted small">${gapLeftHtml(s, t)}</span>${nextLenHtml(s, t, 'len-m', ' · ')}</td>
+  const all = traktUpNext().sort((a, b) => cmpStr(b[1].lastAt, a[1].lastAt)), ok = new Set(tagFilter(all.map(x => x[0]), 'home')), l = all.filter(x => ok.has(x[0]));
+  return `<div class="card"><h3><span class="h-link" data-act="goUpNext" title="Open Up next on the TV tab">▶ Not caught up</span> <span class="sub">${l.length < all.length ? l.length + ' of ' : ''}${all.length} show${all.length === 1 ? '' : 's'} with episodes left</span> ${tagBtnHtml('home')}${tagOnHtml('home')}</h3>
+    ${!l.length ? all.length ? '<div class="empty">No shows with episodes left have the tags you picked. <button class="btn sm" data-act="tagOff" data-w="home" data-v="">Clear tag filter</button></div>' : '<div class="empty">You are caught up on every show. 🎉</div>' : `<table class="hun ${ui.hunAll ? '' : 'few'}"><thead><tr><th>Show</th><th>Latest aired</th><th></th><th style="text-align:right">Length</th><th style="text-align:right">Next to watch (Trakt)</th></tr></thead><tbody>${l.map(([s, t]) => `<tr>
+      <td><span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span> <span class="muted small">${gapLeftHtml(s, t)}</span>${nextLenHtml(s, t, 'len-m', ' · ')}${tagRowHtml(s, 'home')}</td>
       <td class="small nw" title="Latest aired episode in your tracker">${epCell(s)}</td>
       <td class="nw">${!s.archived && s.status === 'airing' ? plusBtn(s) : ''}</td>
       <td class="nw len" style="text-align:right">${nextLenHtml(s, t)}</td>
@@ -873,8 +890,8 @@ function tvList() {
   if (f.status === 'archived' && f.arch) l = l.filter(s => f.arch === 'rate' ? toRate(s) : (s.archiveReason || 'completed') === f.arch);
   if (f.fav && f.status !== 'archived') l = l.filter(s => s.favorite);
   if (f.status === 'archived') l = archFilter(l);
-  else if (f.network) l = l.filter(s => (s.network || '(none)') === f.network);
-  if (q) l = l.filter(s => (s.name + ' ' + s.network + ' ' + s.notes).toLowerCase().includes(q));
+  else { if (f.network) l = l.filter(s => (s.network || '(none)') === f.network); l = tagFilter(l, 'tv'); }
+  if (q) l = l.filter(s => (s.name + ' ' + s.network + ' ' + s.notes + ' ' + tagsOf(s).join(' ')).toLowerCase().includes(q));
   const keyDate = s => s.archived ? '' : s.status === 'upcoming' ? (s.returnDate || '9998') : s.status === 'airing' && s.finaleDate ? s.finaleDate : '';
   const epKey = s => { if (s.epMode === 'date') return 'D' + (s.episode || ''); const p = epParse(s.episode); return p ? 'E' + String(p[0]).padStart(4, '0') + String(p[1]).padStart(4, '0') : ''; };
   const nm = (a, b) => cmpStr(sortName(a.name), sortName(b.name));
@@ -896,16 +913,17 @@ function renderTV() {
       <span class="spacer"></span>
       ${f.status === 'archived' || f.view ? '' : `<button class="chip ${f.fav ? 'on' : ''}" data-act="tvFav" title="Show only favorites">★ Favorites<span class="n">${db.shows.filter(s => s.favorite && !s.archived).length}</span></button>`}
       ${f.view === 'recs' ? recNetSelectHtml() : f.status === 'archived' && !f.view ? archSelectsHtml() : `<select id="tvNet" data-change="tvNet" title="Network"><option value="">All networks</option>${nets.map(n => `<option ${f.network === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`}
+      ${f.view === 'recs' ? '' : tagBtnHtml('tv')}
       <input id="tvQ" type="search" placeholder="Filter shows…" value="${esc(f.q)}" data-input="tvQ">
       <button class="btn primary" data-act="addShow">+ Add show</button>
     </div>
-    ${f.status === 'archived' && !f.view ? archBarHtml(list.length) : ''}
+    ${f.view === 'recs' ? '' : f.status === 'archived' && !f.view ? archBarHtml(list.length) : tagBarHtml(f.view === 'next' ? tagFilter(tagBase('tv'), 'tv').length : list.length)}
     <div class="grid2 ${ui.tv.netsHidden ? 'side-collapsed' : ''}"><div>
       ${f.view === 'recs' ? tvRecsHtml() : f.view === 'next' ? traktNextHtml() : `${showAttn ? attentionHtml() : ''}
       <div class="card" style="padding:6px 8px">
       ${list.length ? `<table class="tvt"><thead><tr>${th('name', 'Show')}${th('ep', 'Latest episode')}<th></th>${traktOn() ? th('left', 'Watched <span class="muted" style="font-weight:400">(Trakt)</span>') : ''}${th('status', 'Status')}${f.status === 'archived' ? th('grade', 'My rating') : th('key', 'Key date')}</tr></thead><tbody>
       ${list.map(s => `<tr>
-        <td>${isDone(s) ? '' : `<button class="star ${s.favorite ? 'on' : ''}" data-act="toggleFav" data-id="${s.id}" title="${s.favorite ? 'Remove from favorites' : 'Add to favorites'}">${s.favorite ? '★' : '☆'}</button>`}<span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span>${s.archived && showYear(s) ? ` <span class="muted small" title="${esc(showGenres(s).join(', '))}">${showYear(s)}</span>` : ''}${renewBadge(s)}${s.notes ? ` <span class="muted small" title="${esc(s.notes)}">📝</span>` : ''}<a class="watch" href="${esc(showLink(s).url)}" target="_blank" rel="noopener" title="${esc(showLink(s).label)}">${showLink(s).icon}</a>${isDone(s) ? `<div class="rate-m">${rateCell(s)}</div>` : ''}</td>
+        <td>${isDone(s) ? '' : `<button class="star ${s.favorite ? 'on' : ''}" data-act="toggleFav" data-id="${s.id}" title="${s.favorite ? 'Remove from favorites' : 'Add to favorites'}">${s.favorite ? '★' : '☆'}</button>`}<span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span>${s.archived && showYear(s) ? ` <span class="muted small" title="${esc(showGenres(s).join(', '))}">${showYear(s)}</span>` : ''}${renewBadge(s)}${s.notes ? ` <span class="muted small" title="${esc(s.notes)}">📝</span>` : ''}<a class="watch" href="${esc(showLink(s).url)}" target="_blank" rel="noopener" title="${esc(showLink(s).label)}">${showLink(s).icon}</a>${tagRowHtml(s, 'tv')}${isDone(s) ? `<div class="rate-m">${rateCell(s)}</div>` : ''}</td>
         <td class="ep">${epCell(s)}</td><td class="plus">${!s.archived && s.status === 'airing' ? plusBtn(s) : ''}</td>${traktOn() ? `<td class="small tkc">${traktCell(s)}</td>` : ''}
         <td>${s.archived ? `<span class="small">${s.archiveReason === 'dropped' ? '✕ Dropped' : '✓ Completed'}</span> <span class="muted small">${fmtDate((s.archivedAt || '').slice(0, 10))}</span>` : `<span class="status ro st-${s.status}" title="${esc(STATUS_HELP[s.status])}. Click the show name to change it.">${STATUSES[s.status]}</span>`}</td>
         <td class="small ${isDone(s) ? 'rate-w' : ''}">${isDone(s) ? rateCell(s) : s.archived ? '' : keyDateCell(s)}</td>
@@ -2010,6 +2028,7 @@ function wireDialog(d) {
   };
   d.querySelectorAll('[name=status],[name=epMode]').forEach(el => el.addEventListener('change', sync)); sync();
   d.querySelectorAll('.starpick').forEach(wireStars);
+  d.querySelectorAll('.tagfield').forEach(wireTagField);
 }
 function wireStars(box) {
   const inp = box.querySelector('input'), stars = [...box.querySelectorAll('.sp-stars i')], lab = box.querySelector('.sp-val');
@@ -2069,16 +2088,18 @@ function showDialog(s, opts = {}) {
     <div class="frow"><div data-show-when="airing">${field('Season finale date', `<input type="date" name="finaleDate" value="${esc(s.finaleDate || '')}">`)}</div>
       ${field('Renewed through season', `<input type="number" name="renewedThrough" min="1" value="${s.renewedThrough || ''}" placeholder="e.g. 8">`)}</div>
     ${isDone(s) ? `<div class="field"><span>My final rating <span style="font-weight:400">(click the left half of a star for a half star)</span></span><div class="starpick"><input type="hidden" name="grade" value="${esc(s.grade || '')}"><span class="sp-stars">${'<i>★</i>'.repeat(5)}</span><span class="sp-val"></span><button type="button" class="btn sm ghost" data-sp="">Clear</button></div></div>` : `<label class="field row"><input type="checkbox" name="favorite" ${s.favorite ? 'checked' : ''}> ★ Favorite</label>`}
+    ${tagFieldHtml(s)}
     ${field('Notes', `<textarea name="notes" placeholder="e.g. Missing 306">${esc(s.notes)}</textarea>`)}
     ${dlgFoot(isNew ? '' : `<button class="btn danger" type="button" data-dlg="delShow" data-id="${s.id}">Delete</button>${s.archived ? `<button class="btn" type="button" data-dlg="unarchiveShow" data-id="${s.id}">Restore from archive</button>` : `<button class="btn" type="button" data-dlg="archiveShow" data-id="${s.id}">Archive</button>`}`)}`,
     fd => {
       const name = fd.name.trim(); if (!name) return false;
       if (isNew && db.shows.some(x => x.name.toLowerCase() === name.toLowerCase() && !x.archived) && !confirm(`“${name}” is already on your list. Add it anyway?`)) return false;
+      const tags = tagsFromForm(fd);
       mutate(() => {
         const t = isNew ? { id: uid(), createdAt: nowIso(), archived: false, archivedAt: null, finaleDismissed: null } : findShow(s.id);
         const before = [t.episode, t.episodesInSeason, t.finaleDate].join('|');
         const m = fd.epMode === 'date' ? 'date' : 'number';
-        Object.assign(t, { name, epMode: m, episode: m === 'date' ? (fd.episodeDate || '') : epNormalize(fd.episodeNum), network: fd.network.trim(), status: fd.status || 'airing', favorite: !!fd.favorite, notes: fd.notes.trim(), updatedAt: nowIso() });
+        Object.assign(t, { name, epMode: m, episode: m === 'date' ? (fd.episodeDate || '') : epNormalize(fd.episodeNum), network: fd.network.trim(), status: fd.status || 'airing', favorite: !!fd.favorite, notes: fd.notes.trim(), tags, updatedAt: nowIso() });
         if (isDone(t) && (t.grade || '') !== (fd.grade || '')) { t.grade = fd.grade || null; t.gradeAuto = false; }
         t.returnDate = t.status === 'upcoming' ? (fd.returnDate || null) : null;
         t.episodesInSeason = m === 'number' && +fd.episodesInSeason > 0 ? +fd.episodesInSeason : null;
@@ -2673,10 +2694,10 @@ function traktCell(s) {
 }
 const traktUpNext = () => db.shows.filter(s => !s.archived).map(s => [s, traktFor(s)]).filter(([, t]) => t && t.left > 0);
 function traktNextHtml() {
-  const l = traktUpNext().sort((a, b) => cmpStr(b[1].lastAt, a[1].lastAt));
+  const all = traktUpNext().sort((a, b) => cmpStr(b[1].lastAt, a[1].lastAt)), ok = new Set(tagFilter(all.map(x => x[0]), 'tv')), l = all.filter(x => ok.has(x[0]));
   return `<div class="card"><h3>▶ Up next <span class="sub">shows with episodes left to watch, most recently watched first · data from Trakt</span><span class="spacer"></span><span class="tkProg small">${tkProgHtml()}</span>${TS.running ? '' : '<button class="btn sm" data-act="tkSync">Refresh</button>'}</h3>
-    ${!l.length ? `<div class="empty">${db.sync.trakt && db.sync.trakt.at ? 'You are caught up on every show on your list. 🎉' : 'Loading from Trakt…'}</div>` : `<table class="tvt upn"><thead><tr><th>Show</th><th>Next to watch</th><th>Left</th><th></th></tr></thead><tbody>${l.map(([s, t]) => `<tr>
-      <td><span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span></td>
+    ${!l.length ? `<div class="empty">${all.length ? 'No shows with episodes left have the tags you picked.' : db.sync.trakt && db.sync.trakt.at ? 'You are caught up on every show on your list. 🎉' : 'Loading from Trakt…'}</div>` : `<table class="tvt upn"><thead><tr><th>Show</th><th>Next to watch</th><th>Left</th><th></th></tr></thead><tbody>${l.map(([s, t]) => `<tr>
+      <td><span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span>${tagRowHtml(s, 'tv')}</td>
       <td>${t.next ? `<b>${esc(epCode(t.next.s, t.next.e))}</b> <span class="muted small">${esc(t.next.title)}</span>${nextLenHtml(s, t, '', ' · ')}` : '<span class="muted">—</span>'}</td>
       <td>${gapLeftHtml(s, t)}</td><td>${t.next ? `<button class="btn sm primary" data-act="tkWatched" data-id="${s.id}">✓ Watched</button>` : gapBtn(s)}</td></tr>`).join('')}</tbody></table>`}
   </div>`;
@@ -3725,6 +3746,7 @@ const tvGradeLabel = v => v === 'none' ? 'Not rated' : v[0] === '=' ? v.slice(1)
 /** Applies the archive filters; `skip` leaves one out, so each menu can count what it would show. */
 function archFilter(l, skip) {
   const f = ui.tv;
+  if (skip !== 'tags') l = tagFilter(l, 'tv');
   if (f.network && skip !== 'network') l = l.filter(s => (s.network || '(none)') === f.network);
   if (f.genre && skip !== 'genre') l = l.filter(s => showGenres(s).includes(f.genre));
   if (f.y1 && skip !== 'year') l = l.filter(s => showYear(s) >= +f.y1);
@@ -3732,7 +3754,7 @@ function archFilter(l, skip) {
   if (f.grade && f.arch !== 'dropped' && skip !== 'grade') l = l.filter(s => isDone(s) && tvGradeTest(s, f.grade));
   return l;
 }
-const archBase = () => { const f = ui.tv, q = f.q.trim().toLowerCase(); return db.shows.filter(s => s.archived && (!f.arch || (f.arch === 'rate' ? toRate(s) : (s.archiveReason || 'completed') === f.arch)) && (!q || (s.name + ' ' + s.network + ' ' + s.notes).toLowerCase().includes(q))); };
+const archBase = () => { const f = ui.tv, q = f.q.trim().toLowerCase(); return db.shows.filter(s => s.archived && (!f.arch || (f.arch === 'rate' ? toRate(s) : (s.archiveReason || 'completed') === f.arch)) && (!q || (s.name + ' ' + s.network + ' ' + s.notes + ' ' + tagsOf(s).join(' ')).toLowerCase().includes(q))); };
 const countBy = (l, fn) => { const m = new Map(); l.forEach(s => fn(s).forEach(k => m.set(k, (m.get(k) || 0) + 1))); return m; };
 function archSelectsHtml() {
   const f = ui.tv, base = archBase(), opt = (v, label, n, cur) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''}>${esc(label)}${n == null ? '' : ` (${n})`}</option>`;
@@ -3744,13 +3766,13 @@ function archSelectsHtml() {
     + `<span class="yr"><input id="tvY1" type="number" min="1900" max="2100" placeholder="From year" value="${esc(f.y1 || '')}" data-change="tvY1" title="Premiered in or after"><span class="muted">–</span><input id="tvY2" type="number" min="1900" max="2100" placeholder="To year" value="${esc(f.y2 || '')}" data-change="tvY2" title="Premiered in or before"></span>`;
 }
 function archBarHtml(n) {
-  const f = ui.tv, on = [f.network && ['network', f.network], f.genre && ['genre', f.genre], f.grade && f.arch !== 'dropped' && ['grade', tvGradeLabel(f.grade)], (f.y1 || f.y2) && ['year', f.y1 && f.y2 ? `${f.y1}–${f.y2}` : f.y1 ? `${f.y1} and later` : `up to ${f.y2}`], f.q.trim() && ['q', `“${f.q.trim()}”`]].filter(Boolean);
+  const f = ui.tv, on = [...tagSel('tv').map(t => ['tag:' + t, '🏷 ' + t]), f.network && ['network', f.network], f.genre && ['genre', f.genre], f.grade && f.arch !== 'dropped' && ['grade', tvGradeLabel(f.grade)], (f.y1 || f.y2) && ['year', f.y1 && f.y2 ? `${f.y1}–${f.y2}` : f.y1 ? `${f.y1} and later` : `up to ${f.y2}`], f.q.trim() && ['q', `“${f.q.trim()}”`]].filter(Boolean);
   if (!on.length) return '';
   const base = archBase(), noG = f.genre ? archFilter(base, 'genre').filter(s => !showGenres(s).length).length : 0, noY = f.y1 || f.y2 ? archFilter(base, 'year').filter(s => !showYear(s)).length : 0;
   return `<div class="filterbar small"><span class="muted">Filtered by</span> ${on.map(([k, l]) => `<button class="chip on" data-act="tvClear" data-v="${k}" title="Remove this filter">${esc(l)} ✕</button>`).join('')} <button class="btn sm ghost" data-act="tvClear" data-v="all">Clear all</button><span class="muted">· ${n} show${n === 1 ? '' : 's'}${noG ? ` · ${noG} left out with no genre info` : ''}${noY ? ` · ${noY} left out with no year` : ''}</span></div>`;
 }
 Object.assign(actions, {
-  tvClear: d => { const f = ui.tv, all = d.v === 'all'; ['network', 'genre', 'grade', 'q'].forEach(k => { if (all || d.v === k) f[k] = ''; }); if (all || d.v === 'year') { f.y1 = ''; f.y2 = ''; } saveUi(); render(); },
+  tvClear: d => { const f = ui.tv, all = d.v === 'all'; if (all) f.tags = []; if (d.v.startsWith('tag:')) return tagToggleSel('tv', d.v.slice(4)); ['network', 'genre', 'grade', 'q'].forEach(k => { if (all || d.v === k) f[k] = ''; }); if (all || d.v === 'year') { f.y1 = ''; f.y2 = ''; } saveUi(); render(); },
 });
 Object.assign(changes, {
   tvGenre: v => { ui.tv.genre = v; }, tvGrade: v => { ui.tv.grade = v; },
@@ -3879,6 +3901,118 @@ Object.assign(dlgActions, {
   },
 });
 Object.assign(actions, { tkGaps: d => gapOpen(d.id) });
+
+/* ================= Your own tags on TV shows (kept on each show as s.tags; never sent to Trakt) ================= */
+const tagKey = t => String(t).trim().toLowerCase(), tagHas = (l, t) => l.some(x => tagKey(x) === tagKey(t));
+const tagsOf = s => s.tags || [];
+function allTags() { const m = new Map(); db.shows.forEach(s => tagsOf(s).forEach(t => { if (!m.has(tagKey(t))) m.set(tagKey(t), t); })); return [...m.values()].sort(cmpStr); }
+/** Tidies typed text, and reuses the existing spelling if the tag is already there. */
+const tagClean = v => { const t = String(v || '').replace(/\s+/g, ' ').trim().slice(0, 30).trim(); return t && (allTags().find(x => tagKey(x) === tagKey(t)) || t); };
+/** Home and the TV tab each keep their own filter, on this device. Tags that no longer exist are ignored. */
+const tagBox = w => w === 'home' ? (ui.hf ||= {}) : ui.tv;
+const tagSel = w => { const all = allTags(); return (tagBox(w).tags || []).filter(t => tagHas(all, t)); };
+function tagFilter(l, w) { const on = tagSel(w); return !on.length ? l : l.filter(s => on[tagBox(w).tagAll ? 'every' : 'some'](t => tagHas(tagsOf(s), t))); }
+function tagToggleSel(w, t) { const b = tagBox(w), on = tagSel(w); b.tags = tagHas(on, t) ? on.filter(x => tagKey(x) !== tagKey(t)) : [...on, t]; saveUi(); render(); }
+/** The shows a filter menu counts: what the list would hold without the tag filter. */
+function tagBase(w) {
+  if (w === 'home' || ui.tv.view === 'next') return traktUpNext().map(x => x[0]);
+  const keep = ui.tv.tags; ui.tv.tags = []; try { return tvList(); } finally { ui.tv.tags = keep; }
+}
+const tagBtnHtml = w => { const n = tagSel(w).length; return `<button type="button" class="chip tagbtn ${n ? 'has' : ''}" data-act="tagMenu" data-w="${w}" aria-haspopup="true" title="Show only shows with certain tags">🏷 ${n ? `Tags (${n})` : w === 'home' ? 'Filter by tag' : 'Tags'} ▾</button>`; };
+const tagOnHtml = w => { const on = tagSel(w), all = tagBox(w).tagAll; return on.map(t => `<button type="button" class="chip on tagon" data-act="tagOff" data-w="${w}" data-v="${esc(t)}" title="Remove this filter">${esc(t)} ✕</button>`).join(on.length > 1 ? `<span class="muted small tagjoin">${all ? 'and' : 'or'}</span>` : ''); };
+const tagBarHtml = n => tagSel('tv').length ? `<div class="filterbar small"><span class="muted">Tagged</span> ${tagOnHtml('tv')}<button class="btn sm ghost" data-act="tagOff" data-w="tv" data-v="">Clear</button><span class="muted">· ${n} show${n === 1 ? '' : 's'}</span></div>` : '';
+/** Tags beside a show's name, plus the small button that adds or changes them. */
+const tagRowHtml = (s, w) => ` <span class="tagrow">${[...tagsOf(s)].sort(cmpStr).map(t => `<button type="button" class="tagp" data-act="tagOnly" data-w="${w}" data-v="${esc(t)}" title="Show only shows tagged “${esc(t)}”">${esc(t)}</button>`).join('')}<button type="button" class="tagedit" data-act="tagShow" data-id="${s.id}" title="Add or change tags" aria-label="Add or change tags for ${esc(s.name)}">${tagsOf(s).length ? '+' : '+ Tag'}</button></span>`;
+
+/* ---------- the drop-down: type to narrow the list, or tick boxes ---------- */
+let TP = null;   // { w: 'home' | 'tv' } for a filter, { id } for one show's tags
+const tagPop = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'tagPop', hidden: true }));
+function tagRows() {
+  const q = tagKey(TP.q), all = allTags(), rows = all.filter(t => tagKey(t).includes(q)).sort((a, b) => tagKey(b).startsWith(q) - tagKey(a).startsWith(q) || cmpStr(a, b)).map(t => ({ t }));
+  if (TP.id && q && !tagHas(all, TP.q)) rows.push({ t: tagClean(TP.q), add: true });
+  return rows;
+}
+function tagOpen(el, o) {
+  const same = TP && TP.w === o.w && TP.id === o.id; tagClose(); if (same) return;
+  const r = el.getBoundingClientRect(); TP = { ...o, q: '', hi: 0, at: { x: r.left + scrollX, top: r.top + scrollY, bottom: r.bottom + scrollY, up: r.bottom + 330 > innerHeight && r.top > 340 } };
+  const s = o.id && findShow(o.id);
+  tagPop.innerHTML = `${s ? `<div class="tp-h">Tags for <b>${esc(s.name)}</b></div>` : ''}<input type="text" class="tp-q" maxlength="30" autocomplete="off" aria-label="Tag" placeholder="${s ? 'Type a tag, new or existing…' : 'Type to find a tag…'}"><div class="tp-l"></div><div class="tp-f"></div>`;
+  tagPop.hidden = false; tagPaint();
+  if (!matchMedia('(hover:none)').matches || (s && !allTags().length)) tagPop.querySelector('.tp-q').focus({ preventScroll: true });
+}
+function tagClose() { TP = null; tagPop.hidden = true; tagPop.innerHTML = ''; }
+function tagPaint() {
+  if (!TP) return;
+  const s = TP.id && findShow(TP.id); if (TP.id && !s) return tagClose();
+  const rows = tagRows(), on = s ? tagsOf(s) : tagSel(TP.w), base = s ? null : tagBase(TP.w), box = tagPop.querySelector('.tp-l'), foc = box.contains(document.activeElement) ? document.activeElement.value : null;
+  TP.hi = Math.max(0, Math.min(TP.hi, rows.length - 1));
+  box.innerHTML = rows.map((r, i) => r.add ? `<button type="button" class="tp-r tp-new ${i === TP.hi ? 'hi' : ''}" data-new="1">＋ Create “${esc(r.t)}”</button>`
+    : `<label class="tp-r ${i === TP.hi && (TP.q || TP.moved) ? 'hi' : ''}"><input type="checkbox" value="${esc(r.t)}" ${tagHas(on, r.t) ? 'checked' : ''}><span>${esc(r.t)}</span>${base ? `<span class="n">${base.filter(x => tagHas(tagsOf(x), r.t)).length}</span>` : ''}</label>`).join('')
+    || `<div class="muted small tp-none">${allTags().length ? 'No tag matches that.' : s ? 'You have no tags yet. Type a name above to make your first one.' : 'You have no tags yet. Click “+ Tag” next to a show to add one.'}</div>`;
+  const b = !s && tagBox(TP.w);
+  tagPop.querySelector('.tp-f').innerHTML = `${b && on.length > 1 ? `<span class="seg-mini2"><button type="button" class="${b.tagAll ? '' : 'on'}" data-tp="any" title="Shows with at least one of these tags">Any of these</button><button type="button" class="${b.tagAll ? 'on' : ''}" data-tp="all" title="Only shows that have every one of these tags">All of these</button></span>` : ''}${b && on.length ? '<button type="button" class="btn sm ghost" data-tp="clear">Clear</button>' : ''}${allTags().length ? '<button type="button" class="btn sm ghost" data-tp="edit" title="Rename or delete tags">Edit tags</button>' : ''}<span class="spacer"></span><button type="button" class="btn sm" data-tp="done">Done</button>`;
+  if (foc !== null) { const f = [...box.querySelectorAll('input')].find(x => x.value === foc); if (f) f.focus({ preventScroll: true }); }
+  const a = TP.at, w = tagPop.offsetWidth;
+  tagPop.style.left = Math.max(8, Math.min(a.x, scrollX + document.documentElement.clientWidth - w - 8)) + 'px';
+  tagPop.style.top = (a.up ? a.top - tagPop.offsetHeight - 6 : a.bottom + 6) + 'px';
+}
+function tagPick(t) {
+  if (TP.w) tagToggleSel(TP.w, t);
+  else { const s = findShow(TP.id), had = tagHas(tagsOf(s), t); mutate(() => { s.tags = had ? tagsOf(s).filter(x => tagKey(x) !== tagKey(t)) : [...tagsOf(s), t]; s.updatedAt = nowIso(); }, had ? `Removed “${t}” from ${s.name}` : `Tagged ${s.name} “${t}”`); }
+  const q = tagPop.querySelector('.tp-q'); if (q && TP && TP.q) { TP.q = q.value = ''; TP.hi = 0; tagPaint(); if (!matchMedia('(hover:none)').matches) q.focus({ preventScroll: true }); }
+}
+tagPop.addEventListener('change', e => { if (e.target.type === 'checkbox') tagPick(e.target.value); });
+tagPop.addEventListener('input', e => { if (e.target.matches('.tp-q')) { TP.q = e.target.value; TP.hi = 0; tagPaint(); } });
+tagPop.addEventListener('click', e => {
+  if (e.target.closest('[data-new]')) return tagPick(tagClean(TP.q));
+  const b = e.target.closest('[data-tp]'); if (!b) return; const k = b.dataset.tp;
+  if (k === 'done') return tagClose();
+  if (k === 'edit') { tagClose(); return tagsDialog(); }
+  const x = tagBox(TP.w); if (k === 'clear') x.tags = []; else x.tagAll = k === 'all'; saveUi(); render();
+});
+tagPop.addEventListener('keydown', e => {
+  if (!e.target.matches('.tp-q')) return; const rows = tagRows();
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (TP.q || TP.moved) TP.hi += e.key === 'ArrowDown' ? 1 : -1; TP.moved = true; tagPaint(); const h = tagPop.querySelector('.hi'); if (h) h.scrollIntoView({ block: 'nearest' }); }
+  if (e.key === 'Enter') { e.preventDefault(); if ((TP.q.trim() || TP.moved) && rows[TP.hi]) tagPick(rows[TP.hi].t); }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && TP) { const back = TP.w ? `[data-act="tagMenu"][data-w="${TP.w}"]` : `[data-act="tagShow"][data-id="${TP.id}"]`; tagClose(); const b = document.querySelector(back); if (b) b.focus(); } });
+document.addEventListener('click', e => { if (TP && !e.composedPath().some(x => x === tagPop || (x.dataset && /^(tagMenu|tagShow)$/.test(x.dataset.act)) || x.id === 'toast' || (x.classList && x.classList.contains('toast')))) tagClose(); });
+Object.assign(actions, {
+  tagMenu: (d, el) => tagOpen(el, { w: d.w }), tagShow: (d, el) => tagOpen(el, { id: d.id }),
+  tagOff: d => { if (d.v) tagToggleSel(d.w, d.v); else { tagBox(d.w).tags = []; saveUi(); render(); } },
+  tagOnly: d => { if (!tagHas(tagSel(d.w), d.v)) tagToggleSel(d.w, d.v); },
+});
+
+/* ---------- tags inside the Add / Edit show window ---------- */
+const tagFieldHtml = s => `<div class="field"><span>Tags</span><div class="tagfield"><input type="hidden" name="tags" value="${esc(JSON.stringify(tagsOf(s)))}"><input type="text" name="tagNew" maxlength="30" autocomplete="off" aria-label="Tags" placeholder="Type a tag and press Enter, or click one below"><div class="tf-l"></div></div></div>`;
+function wireTagField(box) {
+  const hid = box.querySelector('[name=tags]'), inp = box.querySelector('[name=tagNew]'), list = box.querySelector('.tf-l');
+  const get = () => JSON.parse(hid.value), pool = () => { const a = allTags(); return [...a, ...get().filter(t => !tagHas(a, t))].sort(cmpStr); };
+  const match = () => { const q = tagKey(inp.value); return pool().filter(t => tagKey(t).includes(q)).sort((a, b) => tagKey(b).startsWith(q) - tagKey(a).startsWith(q) || cmpStr(a, b)); };
+  const paint = () => { const q = inp.value.trim(), m = match(); list.innerHTML = m.map((t, i) => `<label class="tf ${q && !i ? 'hi' : ''}"><input type="checkbox" value="${esc(t)}" ${tagHas(get(), t) ? 'checked' : ''}><span>${esc(t)}</span></label>`).join('') + (q && !tagHas(pool(), q) ? `<button type="button" class="tf ${m.length ? '' : 'hi'}" data-new="1">＋ Create “${esc(tagClean(q))}”</button>` : ''); };
+  const flip = t => { if (!t) return; const l = get(); hid.value = JSON.stringify(tagHas(l, t) ? l.filter(x => tagKey(x) !== tagKey(t)) : [...l, t]); inp.value = ''; paint(); };
+  inp.addEventListener('input', paint);
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter' && inp.value.trim()) { e.preventDefault(); flip(match()[0] || tagClean(inp.value)); } });
+  list.addEventListener('change', e => flip(e.target.value));
+  list.addEventListener('click', e => { if (e.target.closest('[data-new]')) flip(tagClean(inp.value)); });
+  paint();
+}
+/** Saved tags from that window; text still in the box counts, so it isn't lost. */
+const tagsFromForm = fd => { const l = JSON.parse(fd.tags || '[]'), t = tagClean(fd.tagNew); return t && !tagHas(l, t) ? [...l, t] : l; };
+
+function tagsDialog() {
+  const all = allTags(), n = t => db.shows.filter(s => tagHas(tagsOf(s), t)).length;
+  openDialog(`<h2>Your tags</h2><p class="muted" style="margin-top:-6px">Change a name to rename it on every show. Give two tags the same name to combine them.</p>
+    <div class="tagman">${all.map((t, i) => `<div class="tm-r"><input type="text" name="t${i}" maxlength="30" value="${esc(t)}" aria-label="Tag name"><span class="muted small">${n(t)} show${n(t) === 1 ? '' : 's'}</span><label class="small"><input type="checkbox" name="d${i}"> Delete</label></div>`).join('')}</div>
+    <p class="muted small">Deleting a tag only takes it off your shows. The shows stay.</p>${dlgFoot()}`, fd => {
+    const to = new Map(), seen = new Map(); let gone = 0, ren = 0;
+    all.forEach((t, i) => { const v = String(fd['t' + i] || '').replace(/\s+/g, ' ').trim(); if (fd['d' + i] || !v) { to.set(tagKey(t), null); gone++; return; } if (!seen.has(tagKey(v))) seen.set(tagKey(v), v); const x = seen.get(tagKey(v)); if (x !== t) ren++; to.set(tagKey(t), x); });
+    if (!gone && !ren) return;
+    const map = l => { const o = []; l.forEach(t => { const x = to.has(tagKey(t)) ? to.get(tagKey(t)) : t; if (x && !tagHas(o, x)) o.push(x); }); return o; };
+    [tagBox('home'), ui.tv].forEach(b => { b.tags = map(b.tags || []); }); saveUi();
+    mutate(() => db.shows.forEach(s => { if (tagsOf(s).length) s.tags = map(s.tags); }), [ren && `${ren} tag${ren > 1 ? 's' : ''} renamed`, gone && `${gone} tag${gone > 1 ? 's' : ''} deleted`].filter(Boolean).join(', '));
+  });
+}
 
 /* ================= Length of the next episode: Trakt's number for it, or the show's usual length if it has none ================= */
 const nextLen = t => (t && t.next && (t.next.rt || t.rt)) || 0;
