@@ -784,10 +784,10 @@ function renderTV() {
   const th = (k, label) => `<th class="sortable" data-act="tvSort" data-v="${k}" title="Click to sort; click again to reverse">${label}${f.sort === k ? (f.dir === 'desc' ? ' ▾' : ' ▴') : ''}</th>`;
   return `<div class="toolbar">
       <div class="chips">${chip('active', 'All active', active.length)}${Object.keys(STATUSES).map(k => chip(k, STATUSES[k], active.filter(s => s.status === k).length)).join('')}${chip('archived', 'Archived', db.shows.length - active.length)}${traktOn() ? `<button class="chip ${f.view === 'next' ? 'on' : ''}" data-act="tvView" data-v="next" title="Shows with episodes left to watch (from Trakt)">▶ Up next<span class="n">${traktUpNext().length}</span></button>` : ''}<button class="chip ${f.view === 'recs' ? 'on' : ''}" data-act="tvView" data-v="recs" title="New and upcoming shows picked for you">✨ For you</button></div>
-      ${f.status === 'archived' ? `<div class="chips">${[['', 'All archived'], ['completed', '✓ Completed'], ['rate', '★ To rate'], ['dropped', '✕ Dropped']].map(([v, l]) => `<button class="chip ${f.arch === v ? 'on' : ''}" data-act="tvArch" data-v="${v}">${l}<span class="n">${db.shows.filter(x => v === 'rate' ? toRate(x) : x.archived && (!v || (x.archiveReason || 'completed') === v)).length}</span></button>`).join('')}</div>` : ''}
+      ${f.status === 'archived' && !f.view ? `<div class="chips">${[['', 'All archived'], ['completed', '✓ Completed'], ['rate', '★ To rate'], ['dropped', '✕ Dropped']].map(([v, l]) => `<button class="chip ${f.arch === v ? 'on' : ''}" data-act="tvArch" data-v="${v}">${l}<span class="n">${db.shows.filter(x => v === 'rate' ? toRate(x) : x.archived && (!v || (x.archiveReason || 'completed') === v)).length}</span></button>`).join('')}</div>` : ''}
       <span class="spacer"></span>
-      ${f.status === 'archived' ? '' : `<button class="chip ${f.fav ? 'on' : ''}" data-act="tvFav" title="Show only favorites">★ Favorites<span class="n">${db.shows.filter(s => s.favorite && !s.archived).length}</span></button>`}
-      ${f.status === 'archived' && !f.view ? archSelectsHtml() : `<select id="tvNet" data-change="tvNet" title="Network"><option value="">All networks</option>${nets.map(n => `<option ${f.network === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`}
+      ${f.status === 'archived' || f.view ? '' : `<button class="chip ${f.fav ? 'on' : ''}" data-act="tvFav" title="Show only favorites">★ Favorites<span class="n">${db.shows.filter(s => s.favorite && !s.archived).length}</span></button>`}
+      ${f.view === 'recs' ? recNetSelectHtml() : f.status === 'archived' && !f.view ? archSelectsHtml() : `<select id="tvNet" data-change="tvNet" title="Network"><option value="">All networks</option>${nets.map(n => `<option ${f.network === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`}
       <input id="tvQ" type="search" placeholder="Filter shows…" value="${esc(f.q)}" data-input="tvQ">
       <button class="btn primary" data-act="addShow">+ Add show</button>
     </div>
@@ -1633,15 +1633,15 @@ async function buildTvRecs(manual) {
     mutate(() => { db.sync.tvRecs = { at: nowIso(), key, items: list }; }, null);
     if (manual) toast(`Found ${list.length} new or upcoming shows for you`);
   } catch (e) { if (manual) toast(e.status === 401 ? 'TMDB rejected the key' : 'Could not build suggestions: ' + e.message); }
-  TR.running = false; render();
+  TR.running = false; render(); fillRecNets();
 }
 const trProgHtml = () => TR.running ? `${TR.phase}… ${TR.done} of ${TR.total}<div class="pbar"><span style="width:${TR.total ? TR.done / TR.total * 100 : 0}%"></span></div>` : '';
-function tvRecsAuto() { if (tmdbKey() && (!db.sync.tvRecs || isoDay(new Date(db.sync.tvRecs.at)) !== today() || db.sync.tvRecs.key !== tasteKey())) buildTvRecs(false); }
-function tvRecItems() {
-  const f = ui.tv, win = TV_REC_WIN[f.rw || 'm6'], t = Date.now();
+function tvRecsAuto() { if (tmdbKey() && (!db.sync.tvRecs || isoDay(new Date(db.sync.tvRecs.at)) !== today() || db.sync.tvRecs.key !== tasteKey())) buildTvRecs(false); else fillRecNets(); }
+function tvRecItems(anyNet) {
+  const f = ui.tv, q = f.q.trim().toLowerCase(), win = TV_REC_WIN[f.rw || 'm6'], t = Date.now();
   const lo = isoDay(new Date(t + win[1] * 864e5)), hi = isoDay(new Date(t + win[2] * 864e5));
   const ign = new Set(db.sync.tvRecIgnore || []), have = new Set(Object.values(db.sync.tvTmdb || {})), names = new Set(db.shows.map(s => normName(s.name)));
-  return ((db.sync.tvRecs && db.sync.tvRecs.items) || []).filter(x => x.date >= lo && x.date <= hi && !ign.has(x.id) && !have.has(x.id) && !names.has(normName(x.name)) && (f.rk !== 'people' || x.people.length) && (f.rk !== 'popular' || !x.people.length));
+  return ((db.sync.tvRecs && db.sync.tvRecs.items) || []).filter(x => x.date >= lo && x.date <= hi && !ign.has(x.id) && !have.has(x.id) && !names.has(normName(x.name)) && (f.rk !== 'people' || x.people.length) && (f.rk !== 'popular' || !x.people.length) && (anyNet || !f.network || recNets(x).includes(f.network)) && (!q || (x.name + ' ' + x.genres.join(' ') + ' ' + x.people.map(p => p.name).join(' ') + ' ' + recNets(x).join(' ')).toLowerCase().includes(q)));
 }
 function tvRecsHtml() {
   const f = ui.tv, items = tvRecItems(), shown = items.slice(0, f.rn || 10), r = db.sync.tvRecs;
@@ -1653,11 +1653,12 @@ function tvRecsHtml() {
       <div class="chips">${kinds.map(([k, l]) => `<button class="chip ${(f.rk || '') === k ? 'on' : ''}" data-act="tvRecKind" data-v="${k}">${l}</button>`).join('')}</div><span class="spacer"></span>
       <span class="muted small">${r ? 'Updated ' + new Date(r.at).toLocaleDateString() : ''}</span>${!tmdbKey() || TR.running ? '' : `<button class="btn sm" data-act="tvRecRefresh">${r ? 'Refresh' : 'Find suggestions'}</button>`}</div>
     <div class="trProg small">${trProgHtml()}</div>
+    ${r && tmdbKey() ? recBarHtml(items.length) : ''}
     ${!tmdbKey() ? '<div class="empty">Connect TMDB (Updates tab) to get suggestions.</div>'
       : !r ? (TR.running ? '<div class="muted small">The first run reads every show on your list once, which takes a minute or two. After that it is quick.</div>' : '<div class="empty">Click “Find suggestions” to look up new shows from the people behind the shows you watch.</div>')
-      : !items.length ? '<div class="empty">Nothing in this time window. Try a longer one.</div>'
+      : !items.length ? `<div class="empty">${f.network || f.q.trim() ? 'No suggestions match in this time window. Try a longer one, or remove the filter.' : 'Nothing in this time window. Try a longer one.'}</div>`
       : shown.map(x => `<div class="rec">${x.poster ? `<img src="${TMDB_IMG}w154${esc(x.poster)}" alt="" loading="lazy">` : '<span class="rec-ph">📺</span>'}<div class="grow">
-          <div><b style="font-size:14px">${esc(x.name)}</b> <span class="muted small">· ${x.date > today() ? `premieres ${fmtDate(x.date)} · <b>${countdown(x.date)}</b>` : `premiered ${fmtDate(x.date)}`}${x.genres.length ? ' · ' + esc(x.genres.slice(0, 3).join(', ')) : ''}</span></div>
+          <div><b style="font-size:14px">${esc(x.name)}</b> <span class="muted small">· ${recNets(x).length ? `<b>${esc(recNets(x).slice(0, 2).join(', '))}</b> · ` : ''}${x.date > today() ? `premieres ${fmtDate(x.date)} · <b>${countdown(x.date)}</b>` : `premiered ${fmtDate(x.date)}`}${x.genres.length ? ' · ' + esc(x.genres.slice(0, 3).join(', ')) : ''}</span></div>
           <div class="small" style="margin:2px 0">${why(x)}</div>
           ${x.overview ? `<div class="small muted rec-ov">${esc(x.overview)}</div>` : ''}
           <div style="margin-top:6px;display:flex;gap:6px"><button class="btn sm primary" data-act="tvRecAdd" data-v="${x.id}">+ Track it</button><button class="btn sm ghost" data-act="tvRecIgnore" data-v="${x.id}">Not interested</button><a class="btn sm ghost" href="https://www.themoviedb.org/tv/${x.id}" target="_blank" rel="noopener">TMDB ↗</a></div>
@@ -2200,7 +2201,7 @@ const actions = {
     mutate(() => db.shows.forEach(s => { if (s.network === d.v) { s.network = to.trim(); s.updatedAt = nowIso(); } }), `Renamed ${d.v} → ${to.trim()}`);
   },
   // TV
-  tvView: d => { ui.tv.view = ui.tv.view === d.v ? '' : d.v; ui.tv.rn = 10; saveUi(); render(); if (ui.tv.view === 'recs' && tmdbKey() && (!db.sync.tvRecs || db.sync.tvRecs.key !== tasteKey())) buildTvRecs(false); },
+  tvView: d => { ui.tv.view = ui.tv.view === d.v ? '' : d.v; ui.tv.rn = 10; saveUi(); render(); if (ui.tv.view === 'recs' && tmdbKey() && (!db.sync.tvRecs || db.sync.tvRecs.key !== tasteKey())) buildTvRecs(false); else if (ui.tv.view === 'recs') fillRecNets(); },
   tvRecWin: d => { ui.tv.rw = d.v; ui.tv.rn = 10; saveUi(); render(); },
   tvRecKind: d => { ui.tv.rk = d.v; ui.tv.rn = 10; saveUi(); render(); },
   tvRecMore: () => { ui.tv.rn = (ui.tv.rn || 10) + 10; saveUi(); render(); },
@@ -3632,6 +3633,42 @@ Object.assign(changes, {
   tvY1: v => { ui.tv.y1 = v && +v > 1800 ? String(+v) : ''; }, tvY2: v => { ui.tv.y2 = v && +v > 1800 ? String(+v) : ''; },
 });
 
+/* ================= “For you”: network names on suggestions, and filtering by them ================= */
+/* TMDB only lists networks on each show's own page, so they're looked up once per suggestion and remembered
+   (db.sync.tvRecNets). Shows with no network announced yet are checked again the next day. */
+const RN = { running: false };
+const recNets = x => ((db.sync.tvRecNets || {})[x.id] || {}).n || [];
+const recNetKnown = x => { const c = (db.sync.tvRecNets || {})[x.id]; return !!c && (c.n.length > 0 || c.at === today()); };
+async function fillRecNets() {
+  if (RN.running || TR.running || !tmdbKey() || !db.sync.tvRecs) return;
+  const near = new Set(tvRecItems(true).map(x => x.id)), todo = db.sync.tvRecs.items.filter(x => !recNetKnown(x)).sort((a, b) => near.has(b.id) - near.has(a.id));
+  if (!todo.length) return;
+  RN.running = true; if (ui.tab === 'tv' && ui.tv.view === 'recs') render();
+  let got = {};
+  const save = () => { const g = got; got = {}; mutate(() => { const ids = new Set(db.sync.tvRecs.items.map(x => String(x.id))), m = { ...(db.sync.tvRecNets || {}), ...g }; db.sync.tvRecNets = Object.fromEntries(Object.entries(m).filter(([id]) => ids.has(id))); }, null); };
+  let fails = 0;
+  for (const [i, x] of todo.entries()) {
+    try { const d = await tmdb(`/tv/${x.id}`); got[x.id] = { n: [...new Set((d.networks || []).map(n => netNorm(n.name)).filter(Boolean))], at: today() }; fails = 0; }
+    catch (e) { if (e.status === 401 || (e.status !== 404 && ++fails >= 3)) break; if (e.status === 404) got[x.id] = { n: [], at: today() }; }
+    if (i === 24 && (document.activeElement || {}).id !== 'tvNet') save();   // show the first ones early, unless the network menu is open
+    await sleep(110);
+  }
+  RN.running = false; save();
+}
+function recNetSelectHtml() {
+  const f = ui.tv, m = new Map(); tvRecItems(true).forEach(x => recNets(x).forEach(n => m.set(n, (m.get(n) || 0) + 1)));
+  if (f.network && !m.has(f.network)) m.set(f.network, 0);
+  return `<select id="tvNet" data-change="tvNet" title="Network"><option value="">All networks</option>${[...m].sort((a, b) => cmpStr(a[0].toLowerCase(), b[0].toLowerCase())).map(([n, c]) => `<option value="${esc(n)}" ${f.network === n ? 'selected' : ''}>${esc(n)} (${c})</option>`).join('')}</select>`;
+}
+/** Says what the network / text filter is doing to the suggestions. */
+function recBarHtml(n) {
+  const f = ui.tv, on = [f.network && ['network', f.network], f.q.trim() && ['q', `“${f.q.trim()}”`]].filter(Boolean);
+  const wait = RN.running ? '<span class="muted">Looking up networks…</span>' : '';
+  if (!on.length) return wait ? `<div class="filterbar small">${wait}</div>` : '';
+  const unk = f.network ? tvRecItems(true).filter(x => !recNets(x).length).length : 0;
+  return `<div class="filterbar small"><span class="muted">Filtered by</span> ${on.map(([k, l]) => `<button class="chip on" data-act="tvClear" data-v="${k}" title="Remove this filter">${esc(l)} ✕</button>`).join('')}<span class="muted">· ${n} suggestion${n === 1 ? '' : 's'}${unk && !RN.running ? ` · ${unk} left out with no network announced` : ''}</span>${wait}</div>`;
+}
+
 // global search
 const gq = $('#gq'), gres = $('#gres');
 gq.addEventListener('input', () => {
@@ -3843,6 +3880,7 @@ async function startApp() {
   setTimeout(() => { if (tmdbKey() && needsInfo().length) enrichMovies(false); }, 6000);
   setTimeout(cmsAutoScan, 9000);
   setTimeout(recsAuto, 15000);
+  setTimeout(() => { if (ui.tab === 'tv' && ui.tv.view === 'recs') fillRecNets(); }, 5000);
   setTimeout(tvRecsAuto, 40000);
   traktAfterStart();
   hcAfterStart();
