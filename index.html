@@ -342,6 +342,12 @@ dialog h2{margin:0 0 14px;font-size:17px}
 .tf{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:3px 10px;font:inherit;font-size:13px;color:var(--ink);background:none;cursor:pointer}.tf.hi{border-color:var(--accent);background:var(--accent-soft)}
 .tagman{max-height:50vh;overflow:auto}.tm-r{display:flex;align-items:center;gap:10px;margin-bottom:8px}.tm-r input[type=text]{flex:1;min-width:0}.tm-r>*{white-space:nowrap}
 @media (hover:none){.tp-r{padding:9px 8px}}
+.hun th.sortable:hover,.hun th.on{color:var(--ink)}.hun th.sortable{white-space:nowrap}
+@media (max-width:700px){
+  table.hun thead{display:block}table.hun thead tr{display:flex;gap:6px;padding:0 0 8px}
+  table.hun thead tr::before{content:"Sort:";color:var(--muted);font-size:12px}
+  table.hun th{border:1px solid var(--line);border-radius:99px;padding:4px 10px;font-size:12px}table.hun th:not(.sortable){display:none}table.hun th.on{border-color:var(--accent);color:var(--accent)}
+}
 </style>
 <style>
 #auth{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px}
@@ -549,7 +555,7 @@ let db = null;
 const S = { dir: null, dirPerm: 'none', lastLocalSave: 0, lastFileSave: 0, fileError: null, saving: false, again: false, timer: null, lastBackupDay: null, dayStart: null, noIdb: false, firstRun: false };
 const FSA = typeof window.showDirectoryPicker === 'function';
 let ui = { tab: 'home', tv: { status: 'active', fav: false, network: '', q: '', sort: 'name' }, mv: { view: 'watched', grade: '', genre: '', y1: '', y2: '', role: 'cast', psort: 'count', q: '', sort: 'order' }, cm: { view: 'all', q: '', sort: 'order' }, cs: { kind: 'all' } };
-ui.tv.allNets ??= false; ui.tv.arch ??= ''; if (ui.tv.sort === 'network') ui.tv.sort = 'name'; ui.tv.view ??= '';
+ui.tv.allNets ??= false; ui.tv.arch ??= ''; if (['network', 'ep', 'left'].includes(ui.tv.sort)) { ui.tv.sort = 'name'; ui.tv.dir = 'asc'; } ui.tv.view ??= '';
 try { const u = JSON.parse(localStorage.getItem('mt-ui') || 'null'); if (u) ui = { ...ui, ...u, tv: { ...ui.tv, ...u.tv }, mv: { ...ui.mv, ...u.mv }, cm: { ...ui.cm, ...u.cm }, cs: { ...ui.cs, ...u.cs, tkDays: 14 } }; } catch { }
 const saveUi = () => { try { localStorage.setItem('mt-ui', JSON.stringify(ui)); } catch { } };
 
@@ -748,6 +754,7 @@ function bannersHtml() {
 /* ================= render root ================= */
 function render() {
   const a = document.activeElement, fid = a && a.id && a.id !== 'gq' ? a.id : null, sel = fid && 'selectionStart' in a ? [a.selectionStart, a.selectionEnd] : null;
+  if (ui.tab !== 'home') homeSort = '';
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
   const view = { home: renderHome, coming: renderComing, updates: renderUpdates, tv: renderTV, movies: renderMovies, comedy: renderComedy, books: renderBooks, data: renderData }[ui.tab] || renderHome;
   $('#main').innerHTML = bannersHtml() + view();
@@ -799,11 +806,19 @@ function statsHtml() {
   return `<div class="card hs-stats"><h3>Your watching <span class="sub">click a number to see what it was · TV from your Trakt history; movies and specials from their watch dates</span></h3>
     <div class="stgrid">${HS_WIN.map(([n, l]) => `<div class="stcol"><div class="stl">${l}</div>${rows.map(([k, lab, fn]) => `<div class="str ${ui.hsSel === k + ':' + n ? 'on' : ''}" data-act="hsSel" data-v="${k}:${n}" title="See what these were"><span>${lab}</span><b>${fn(D[n])}</b></div>`).join('')}</div>`).join('')}</div>${det}</div>`;
 }
+/** Home's sort: '' is last watched. It isn't saved, and render() clears it on every other tab, so coming back always starts at last watched. */
+let homeSort = '';
+const HOME_SORTS = {
+  name: ([a], [b]) => cmpStr(sortName(a.name), sortName(b.name)),
+  len: ([, a], [, b]) => (nextLen(a) || 1e9) - (nextLen(b) || 1e9),   // no length goes last; ties stay in last-watched order
+};
+const homeTh = (k, label, tip, style = '') => `<th class="sortable ${homeSort === k ? 'on' : ''}" ${style} data-act="homeSort" data-v="${k}" title="${homeSort === k ? 'Click to go back to last watched first' : tip}">${label}${homeSort === k ? ' ▴' : ''}</th>`;
 function homeUpNextHtml() {
   if (!traktOn()) return '';
   const all = traktUpNext().sort((a, b) => cmpStr(b[1].lastAt, a[1].lastAt)), ok = new Set(tagFilter(all.map(x => x[0]), 'home')), l = all.filter(x => ok.has(x[0]));
+  if (homeSort) l.sort(HOME_SORTS[homeSort]);
   return `<div class="card"><h3><span class="h-link" data-act="goUpNext" title="Open Up next on the TV tab">▶ Not caught up</span> <span class="sub">${l.length < all.length ? l.length + ' of ' : ''}${all.length} show${all.length === 1 ? '' : 's'} with episodes left</span> ${tagBtnHtml('home')}${tagOnHtml('home')}</h3>
-    ${!l.length ? all.length ? '<div class="empty">No shows with episodes left have the tags you picked. <button class="btn sm" data-act="tagOff" data-w="home" data-v="">Clear tag filter</button></div>' : '<div class="empty">You are caught up on every show. 🎉</div>' : `<table class="hun ${ui.hunAll ? '' : 'few'}"><thead><tr><th>Show</th><th>Latest aired</th><th></th><th style="text-align:right">Length</th><th style="text-align:right">Next to watch (Trakt)</th></tr></thead><tbody>${l.map(([s, t]) => `<tr>
+    ${!l.length ? all.length ? '<div class="empty">No shows with episodes left have the tags you picked. <button class="btn sm" data-act="tagOff" data-w="home" data-v="">Clear tag filter</button></div>' : '<div class="empty">You are caught up on every show. 🎉</div>' : `<table class="hun ${ui.hunAll ? '' : 'few'}"><thead><tr>${homeTh('name', 'Show', 'Sort A to Z')}<th>Latest aired</th><th></th>${homeTh('len', 'Length', 'Sort shortest to longest', 'style="text-align:right"')}<th style="text-align:right">Next to watch (Trakt)</th></tr></thead><tbody>${l.map(([s, t]) => `<tr>
       <td><span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span> <span class="muted small">${gapLeftHtml(s, t)}</span>${nextLenHtml(s, t, 'len-m', ' · ')}</td>
       <td class="small nw" title="Latest aired episode in your tracker">${epCell(s)}</td>
       <td class="nw">${!s.archived && s.status === 'airing' ? plusBtn(s) : ''}</td>
@@ -918,7 +933,7 @@ function renderTV() {
     <div class="grid2 ${ui.tv.netsHidden ? 'side-collapsed' : ''}"><div>
       ${f.view === 'recs' ? tvRecsHtml() : f.view === 'next' ? traktNextHtml() : `${showAttn ? attentionHtml() : ''}
       <div class="card" style="padding:6px 8px">
-      ${list.length ? `<table class="tvt"><thead><tr>${th('name', 'Show')}${th('ep', 'Latest episode')}<th></th>${traktOn() ? th('left', 'Watched <span class="muted" style="font-weight:400">(Trakt)</span>') : ''}${th('status', 'Status')}${f.status === 'archived' ? th('grade', 'My rating') : th('key', 'Key date')}</tr></thead><tbody>
+      ${list.length ? `<table class="tvt"><thead><tr>${th('name', 'Show')}<th>Latest episode</th><th></th>${traktOn() ? '<th>Watched <span class="muted" style="font-weight:400">(Trakt)</span></th>' : ''}${th('status', 'Status')}${f.status === 'archived' ? th('grade', 'My rating') : th('key', 'Key date')}</tr></thead><tbody>
       ${list.map(s => `<tr>
         <td>${isDone(s) ? '' : `<button class="star ${s.favorite ? 'on' : ''}" data-act="toggleFav" data-id="${s.id}" title="${s.favorite ? 'Remove from favorites' : 'Add to favorites'}">${s.favorite ? '★' : '☆'}</button>`}<span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span>${s.archived && showYear(s) ? ` <span class="muted small" title="${esc(showGenres(s).join(', '))}">${showYear(s)}</span>` : ''}${renewBadge(s)}${s.notes ? ` <span class="muted small" title="${esc(s.notes)}">📝</span>` : ''}<a class="watch" href="${esc(showLink(s).url)}" target="_blank" rel="noopener" title="${esc(showLink(s).label)}">${showLink(s).icon}</a>${isDone(s) ? `<div class="rate-m">${rateCell(s)}</div>` : ''}</td>
         <td class="ep">${epCell(s)}</td><td class="plus">${!s.archived && s.status === 'airing' ? plusBtn(s) : ''}</td>${traktOn() ? `<td class="small tkc">${traktCell(s)}</td>` : ''}
@@ -2339,6 +2354,7 @@ const actions = {
   tvRecAdd: d => tvRecAdd(+d.v),
   tvFilter: d => { ui.tab = 'tv'; ui.tv.view = ''; ui.tv.status = d.v; saveUi(); render(); },
   netFilter: d => { ui.tab = 'tv'; ui.tv.network = ui.tv.network === d.v ? '' : d.v; if (ui.tv.status === 'archived') ui.tv.status = 'active'; saveUi(); render(); },
+  homeSort: d => { homeSort = homeSort === d.v ? '' : d.v; render(); },
   tvSort: d => { if (ui.tv.sort === d.v) ui.tv.dir = ui.tv.dir === 'desc' ? 'asc' : 'desc'; else { ui.tv.sort = d.v; ui.tv.dir = d.v === 'grade' ? 'desc' : 'asc'; } saveUi(); render(); },
   setPremiere: d => premiereDialog(findShow(d.id)),
   markRenewed: d => changes.tvStatus('renewed', { dataset: { id: d.id } }),
