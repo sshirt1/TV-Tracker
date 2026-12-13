@@ -329,9 +329,6 @@ dialog h2{margin:0 0 14px;font-size:17px}
 .hsdet h4{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:14px}
 .hsl td{padding:4px 6px}
 .card.shut>:not(h3){display:none!important}.card.shut>h3{margin-bottom:0}
-.tagrow{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center;vertical-align:middle;max-width:100%}
-.tagp{border:0;font:inherit;font-size:11.5px;line-height:1.3;padding:2px 8px;border-radius:99px;background:var(--accent-soft);color:var(--accent);cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tagp:hover{text-decoration:underline}
-.tagedit{border:1px dashed var(--line);border-radius:99px;background:none;font:inherit;font-size:11.5px;line-height:1.3;padding:1px 7px;cursor:pointer;color:var(--muted);white-space:nowrap}.tagedit:hover,.tagedit:focus-visible{color:var(--accent);border-color:var(--accent)}
 .tagbtn{font-weight:400}.tagbtn.has{border-color:var(--accent);color:var(--accent)}
 .card h3 .tagbtn,.card h3 .tagon{font-size:12px;padding:3px 10px;margin-left:6px;font-weight:400}.card h3 .tagjoin{margin-left:6px;font-weight:400}
 #tagPop{position:absolute;z-index:60;width:290px;max-width:calc(100vw - 16px);background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.18);padding:10px}
@@ -344,7 +341,7 @@ dialog h2{margin:0 0 14px;font-size:17px}
 .tagfield [name=tagNew]{width:100%}.tf-l{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;max-height:130px;overflow:auto}.tf-l:empty{display:none}
 .tf{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:3px 10px;font:inherit;font-size:13px;color:var(--ink);background:none;cursor:pointer}.tf.hi{border-color:var(--accent);background:var(--accent-soft)}
 .tagman{max-height:50vh;overflow:auto}.tm-r{display:flex;align-items:center;gap:10px;margin-bottom:8px}.tm-r input[type=text]{flex:1;min-width:0}.tm-r>*{white-space:nowrap}
-@media (hover:none){.tagedit{padding:4px 12px}.tagp{padding:4px 10px}.tp-r{padding:9px 8px}}
+@media (hover:none){.tp-r{padding:9px 8px}}
 </style>
 <style>
 #auth{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px}
@@ -807,7 +804,7 @@ function homeUpNextHtml() {
   const all = traktUpNext().sort((a, b) => cmpStr(b[1].lastAt, a[1].lastAt)), ok = new Set(tagFilter(all.map(x => x[0]), 'home')), l = all.filter(x => ok.has(x[0]));
   return `<div class="card"><h3><span class="h-link" data-act="goUpNext" title="Open Up next on the TV tab">▶ Not caught up</span> <span class="sub">${l.length < all.length ? l.length + ' of ' : ''}${all.length} show${all.length === 1 ? '' : 's'} with episodes left</span> ${tagBtnHtml('home')}${tagOnHtml('home')}</h3>
     ${!l.length ? all.length ? '<div class="empty">No shows with episodes left have the tags you picked. <button class="btn sm" data-act="tagOff" data-w="home" data-v="">Clear tag filter</button></div>' : '<div class="empty">You are caught up on every show. 🎉</div>' : `<table class="hun ${ui.hunAll ? '' : 'few'}"><thead><tr><th>Show</th><th>Latest aired</th><th></th><th style="text-align:right">Length</th><th style="text-align:right">Next to watch (Trakt)</th></tr></thead><tbody>${l.map(([s, t]) => `<tr>
-      <td><span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span> <span class="muted small">${gapLeftHtml(s, t)}</span>${nextLenHtml(s, t, 'len-m', ' · ')}${tagRowHtml(s, 'home')}</td>
+      <td><span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span> <span class="muted small">${gapLeftHtml(s, t)}</span>${nextLenHtml(s, t, 'len-m', ' · ')}</td>
       <td class="small nw" title="Latest aired episode in your tracker">${epCell(s)}</td>
       <td class="nw">${!s.archived && s.status === 'airing' ? plusBtn(s) : ''}</td>
       <td class="nw len" style="text-align:right">${nextLenHtml(s, t)}</td>
@@ -923,7 +920,7 @@ function renderTV() {
       <div class="card" style="padding:6px 8px">
       ${list.length ? `<table class="tvt"><thead><tr>${th('name', 'Show')}${th('ep', 'Latest episode')}<th></th>${traktOn() ? th('left', 'Watched <span class="muted" style="font-weight:400">(Trakt)</span>') : ''}${th('status', 'Status')}${f.status === 'archived' ? th('grade', 'My rating') : th('key', 'Key date')}</tr></thead><tbody>
       ${list.map(s => `<tr>
-        <td>${isDone(s) ? '' : `<button class="star ${s.favorite ? 'on' : ''}" data-act="toggleFav" data-id="${s.id}" title="${s.favorite ? 'Remove from favorites' : 'Add to favorites'}">${s.favorite ? '★' : '☆'}</button>`}<span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span>${s.archived && showYear(s) ? ` <span class="muted small" title="${esc(showGenres(s).join(', '))}">${showYear(s)}</span>` : ''}${renewBadge(s)}${s.notes ? ` <span class="muted small" title="${esc(s.notes)}">📝</span>` : ''}<a class="watch" href="${esc(showLink(s).url)}" target="_blank" rel="noopener" title="${esc(showLink(s).label)}">${showLink(s).icon}</a>${tagRowHtml(s, 'tv')}${isDone(s) ? `<div class="rate-m">${rateCell(s)}</div>` : ''}</td>
+        <td>${isDone(s) ? '' : `<button class="star ${s.favorite ? 'on' : ''}" data-act="toggleFav" data-id="${s.id}" title="${s.favorite ? 'Remove from favorites' : 'Add to favorites'}">${s.favorite ? '★' : '☆'}</button>`}<span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span>${s.archived && showYear(s) ? ` <span class="muted small" title="${esc(showGenres(s).join(', '))}">${showYear(s)}</span>` : ''}${renewBadge(s)}${s.notes ? ` <span class="muted small" title="${esc(s.notes)}">📝</span>` : ''}<a class="watch" href="${esc(showLink(s).url)}" target="_blank" rel="noopener" title="${esc(showLink(s).label)}">${showLink(s).icon}</a>${isDone(s) ? `<div class="rate-m">${rateCell(s)}</div>` : ''}</td>
         <td class="ep">${epCell(s)}</td><td class="plus">${!s.archived && s.status === 'airing' ? plusBtn(s) : ''}</td>${traktOn() ? `<td class="small tkc">${traktCell(s)}</td>` : ''}
         <td>${s.archived ? `<span class="small">${s.archiveReason === 'dropped' ? '✕ Dropped' : '✓ Completed'}</span> <span class="muted small">${fmtDate((s.archivedAt || '').slice(0, 10))}</span>` : `<span class="status ro st-${s.status}" title="${esc(STATUS_HELP[s.status])}. Click the show name to change it.">${STATUSES[s.status]}</span>`}</td>
         <td class="small ${isDone(s) ? 'rate-w' : ''}">${isDone(s) ? rateCell(s) : s.archived ? '' : keyDateCell(s)}</td>
@@ -1800,6 +1797,7 @@ async function tvRecAdd(id) {
     t = { id: uid(), createdAt: nowIso(), updatedAt: nowIso(), name: x.name, epMode: 'number', episode: '', episodesInSeason: null, network: net, status: up ? 'upcoming' : 'airing', favorite: false, notes: '', returnDate: up ? date : null, finaleDate: null, finaleDismissed: null, renewedThrough: null, archived: false, archivedAt: null, tvmaze: null, tvmazeSkip: false };
     db.shows.push(t); (db.sync.tvTmdb ||= {})[t.id] = id;
   }, `Now tracking “${x.name}”${up ? ' (premieres ' + fmtDate(date) + ')' : ''}`);
+  tagAsk([t.id]);
 }
 function recItems() {
   const f = ui.mv, win = REC_WIN[f.rw || 'm6'], t = Date.now();
@@ -1963,6 +1961,7 @@ function renderData() {
       <div class="toolbar"><button class="btn primary" data-act="cloudSync">Sync now</button><button class="btn" data-act="signOut">Sign out</button></div>
       <p class="muted small" style="margin:0">Every change saves to this device instantly and to the cloud a second later. Other devices signed in to this account update automatically. If you're offline, changes wait on this device and upload when you reconnect.</p>
     </div>
+    ${tagSettingsCard()}
     ${hcAccountCard()}
     <div class="card"><h3>Cloud backups <span class="sub">daily, last 30</span></h3><p class="muted small" style="margin-top:0">A copy is kept each day you use the app, plus one before every import or restore.</p><div id="cloudBackups" class="muted small">Loading…</div></div>
     <div class="card ${isOpen('bkFolder') ? '' : 'shut'}"><h3><button class="fold-btn" data-act="fold" data-v="bkFolder">${isOpen('bkFolder') ? '▾' : '▸'}</button><span class="h-link" data-act="fold" data-v="bkFolder">Extra copy in a folder</span> <span class="sub">optional · not needed: your data is saved to your account</span></h3>
@@ -2109,6 +2108,7 @@ function showDialog(s, opts = {}) {
         if ([t.episode, t.episodesInSeason, t.finaleDate].join('|') !== before) t.finaleDismissed = null;
         if (isNew) db.shows.push(t);
       }, isNew ? `Added “${name}”` : `Saved “${name}”`);
+      if (isNew) setTimeout(() => tagAsk([db.shows.at(-1).id]), 0);
     });
 }
 dlgActions.delShow = b => { const s = findShow(b.dataset.id); if (!confirm(`Delete “${s.name}” permanently? (Tip: Archive keeps it in your history instead.)`)) return; closeDialog(); mutate(() => { db.shows = db.shows.filter(x => x.id !== s.id); }, `Deleted “${s.name}”`); };
@@ -2697,7 +2697,7 @@ function traktNextHtml() {
   const all = traktUpNext().sort((a, b) => cmpStr(b[1].lastAt, a[1].lastAt)), ok = new Set(tagFilter(all.map(x => x[0]), 'tv')), l = all.filter(x => ok.has(x[0]));
   return `<div class="card"><h3>▶ Up next <span class="sub">shows with episodes left to watch, most recently watched first · data from Trakt</span><span class="spacer"></span><span class="tkProg small">${tkProgHtml()}</span>${TS.running ? '' : '<button class="btn sm" data-act="tkSync">Refresh</button>'}</h3>
     ${!l.length ? `<div class="empty">${all.length ? 'No shows with episodes left have the tags you picked.' : db.sync.trakt && db.sync.trakt.at ? 'You are caught up on every show on your list. 🎉' : 'Loading from Trakt…'}</div>` : `<table class="tvt upn"><thead><tr><th>Show</th><th>Next to watch</th><th>Left</th><th></th></tr></thead><tbody>${l.map(([s, t]) => `<tr>
-      <td><span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span>${tagRowHtml(s, 'tv')}</td>
+      <td><span class="name" data-act="editShow" data-id="${s.id}" style="cursor:pointer">${esc(s.name)}</span></td>
       <td>${t.next ? `<b>${esc(epCode(t.next.s, t.next.e))}</b> <span class="muted small">${esc(t.next.title)}</span>${nextLenHtml(s, t, '', ' · ')}` : '<span class="muted">—</span>'}</td>
       <td>${gapLeftHtml(s, t)}</td><td>${t.next ? `<button class="btn sm primary" data-act="tkWatched" data-id="${s.id}">✓ Watched</button>` : gapBtn(s)}</td></tr>`).join('')}</tbody></table>`}
   </div>`;
@@ -2811,9 +2811,9 @@ Object.assign(actions, {
   tkWatched: d => traktMarkNext(d.id),
   tkToggle: d => { TS.open[d.v] = !TS.open[d.v]; render(); },
   tkIgnore: d => mutate(() => { tkData().ignore[d.v] = 1; }, 'Hidden from the Trakt check'),
-  tkAdd: d => { const t = tkData().shows[d.v]; if (!t) return; let n; mutate(() => { n = tkNewShow(t, false); db.shows.push(n); tkData().links[n.id] = t.ids.trakt; }, `Added “${t.title}” to your list. Open it to set the latest aired episode.`); },
-  tkAddArch: d => { const t = tkData().shows[d.v]; if (!t) return; let n; mutate(() => { n = tkNewShow(t, true); db.shows.push(n); tkData().links[n.id] = t.ids.trakt; }, `Added “${t.title}” to your archive`); rateDialog([n.id]); },
-  tkAddAllArch: () => { const l = traktChecks().done; if (!confirm(`Add all ${l.length} finished Trakt shows to your archive (as Completed)?`)) return; mutate(() => { l.forEach(t => { const n = tkNewShow(t, true); db.shows.push(n); tkData().links[n.id] = t.ids.trakt; }); }, `Added ${l.length} shows to your archive`); },
+  tkAdd: d => { const t = tkData().shows[d.v]; if (!t) return; let n; mutate(() => { n = tkNewShow(t, false); db.shows.push(n); tkData().links[n.id] = t.ids.trakt; }, `Added “${t.title}” to your list. Open it to set the latest aired episode.`); tagAsk([n.id]); },
+  tkAddArch: d => { const t = tkData().shows[d.v]; if (!t) return; let n; mutate(() => { n = tkNewShow(t, true); db.shows.push(n); tkData().links[n.id] = t.ids.trakt; }, `Added “${t.title}” to your archive`); tagAsk([n.id], () => rateDialog([n.id])); },
+  tkAddAllArch: () => { const l = traktChecks().done, ids = []; if (!confirm(`Add all ${l.length} finished Trakt shows to your archive (as Completed)?`)) return; mutate(() => { l.forEach(t => { const n = tkNewShow(t, true); ids.push(n.id); db.shows.push(n); tkData().links[n.id] = t.ids.trakt; }); }, `Added ${l.length} shows to your archive`); tagAsk(ids); },
   tkIgnoreAllDone: () => { const l = traktChecks().done; mutate(() => { l.forEach(t => { tkData().ignore['nl:' + t.ids.trakt] = 1; }); }, `Hid ${l.length} finished shows from the Trakt check`); },
   tkFind: d => tkFindDialog(findShow(d.id)),
   tkFinalEp: d => { const s = findShow(d.id), fin = tkFinal(s, traktFor(s)); if (!fin) return; mutate(() => { s.episode = fin; s.updatedAt = nowIso(); }, `${s.name}: final episode set to ${fin}`); },
@@ -3921,74 +3921,60 @@ function tagBase(w) {
 const tagBtnHtml = w => { const n = tagSel(w).length; return `<button type="button" class="chip tagbtn ${n ? 'has' : ''}" data-act="tagMenu" data-w="${w}" aria-haspopup="true" title="Show only shows with certain tags">🏷 ${n ? `Tags (${n})` : w === 'home' ? 'Filter by tag' : 'Tags'} ▾</button>`; };
 const tagOnHtml = w => { const on = tagSel(w), all = tagBox(w).tagAll; return on.map(t => `<button type="button" class="chip on tagon" data-act="tagOff" data-w="${w}" data-v="${esc(t)}" title="Remove this filter">${esc(t)} ✕</button>`).join(on.length > 1 ? `<span class="muted small tagjoin">${all ? 'and' : 'or'}</span>` : ''); };
 const tagBarHtml = n => tagSel('tv').length ? `<div class="filterbar small"><span class="muted">Tagged</span> ${tagOnHtml('tv')}<button class="btn sm ghost" data-act="tagOff" data-w="tv" data-v="">Clear</button><span class="muted">· ${n} show${n === 1 ? '' : 's'}</span></div>` : '';
-/** Tags beside a show's name, plus the small button that adds or changes them. */
-const tagRowHtml = (s, w) => ` <span class="tagrow">${[...tagsOf(s)].sort(cmpStr).map(t => `<button type="button" class="tagp" data-act="tagOnly" data-w="${w}" data-v="${esc(t)}" title="Show only shows tagged “${esc(t)}”">${esc(t)}</button>`).join('')}<button type="button" class="tagedit" data-act="tagShow" data-id="${s.id}" title="Add or change tags" aria-label="Add or change tags for ${esc(s.name)}">${tagsOf(s).length ? '+' : '+ Tag'}</button></span>`;
 
 /* ---------- the drop-down: type to narrow the list, or tick boxes ---------- */
-let TP = null;   // { w: 'home' | 'tv' } for a filter, { id } for one show's tags
+let TP = null;   // { w: 'home' | 'tv' } while the filter menu is open
 const tagPop = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'tagPop', hidden: true }));
-function tagRows() {
-  const q = tagKey(TP.q), all = allTags(), rows = all.filter(t => tagKey(t).includes(q)).sort((a, b) => tagKey(b).startsWith(q) - tagKey(a).startsWith(q) || cmpStr(a, b)).map(t => ({ t }));
-  if (TP.id && q && !tagHas(all, TP.q)) rows.push({ t: tagClean(TP.q), add: true });
-  return rows;
-}
-function tagOpen(el, o) {
-  const same = TP && TP.w === o.w && TP.id === o.id; tagClose(); if (same) return;
-  const r = el.getBoundingClientRect(); TP = { ...o, q: '', hi: 0, at: { x: r.left + scrollX, top: r.top + scrollY, bottom: r.bottom + scrollY, up: r.bottom + 330 > innerHeight && r.top > 340 } };
-  const s = o.id && findShow(o.id);
-  tagPop.innerHTML = `${s ? `<div class="tp-h">Tags for <b>${esc(s.name)}</b></div>` : ''}<input type="text" class="tp-q" maxlength="30" autocomplete="off" aria-label="Tag" placeholder="${s ? 'Type a tag, new or existing…' : 'Type to find a tag…'}"><div class="tp-l"></div><div class="tp-f"></div>`;
+const tagMatches = (l, v) => { const q = tagKey(v); return l.filter(t => tagKey(t).includes(q)).sort((a, b) => tagKey(b).startsWith(q) - tagKey(a).startsWith(q) || cmpStr(a, b)); };
+function tagOpen(el, w) {
+  const same = TP && TP.w === w; tagClose(); if (same) return;
+  const r = el.getBoundingClientRect(); TP = { w, q: '', hi: 0, x: r.left + scrollX, y: r.bottom + scrollY + 6 };
+  tagPop.innerHTML = '<input type="text" class="tp-q" maxlength="30" autocomplete="off" aria-label="Find a tag" placeholder="Type to find a tag…"><div class="tp-l"></div><div class="tp-f"></div>';
   tagPop.hidden = false; tagPaint();
-  if (!matchMedia('(hover:none)').matches || (s && !allTags().length)) tagPop.querySelector('.tp-q').focus({ preventScroll: true });
+  if (!matchMedia('(hover:none)').matches) tagPop.querySelector('.tp-q').focus({ preventScroll: true });
 }
 function tagClose() { TP = null; tagPop.hidden = true; tagPop.innerHTML = ''; }
 function tagPaint() {
   if (!TP) return;
-  const s = TP.id && findShow(TP.id); if (TP.id && !s) return tagClose();
-  const rows = tagRows(), on = s ? tagsOf(s) : tagSel(TP.w), base = s ? null : tagBase(TP.w), box = tagPop.querySelector('.tp-l'), foc = box.contains(document.activeElement) ? document.activeElement.value : null;
+  const rows = tagMatches(allTags(), TP.q), on = tagSel(TP.w), base = tagBase(TP.w), b = tagBox(TP.w), box = tagPop.querySelector('.tp-l'), foc = box.contains(document.activeElement) ? document.activeElement.value : null;
   TP.hi = Math.max(0, Math.min(TP.hi, rows.length - 1));
-  box.innerHTML = rows.map((r, i) => r.add ? `<button type="button" class="tp-r tp-new ${i === TP.hi ? 'hi' : ''}" data-new="1">＋ Create “${esc(r.t)}”</button>`
-    : `<label class="tp-r ${i === TP.hi && (TP.q || TP.moved) ? 'hi' : ''}"><input type="checkbox" value="${esc(r.t)}" ${tagHas(on, r.t) ? 'checked' : ''}><span>${esc(r.t)}</span>${base ? `<span class="n">${base.filter(x => tagHas(tagsOf(x), r.t)).length}</span>` : ''}</label>`).join('')
-    || `<div class="muted small tp-none">${allTags().length ? 'No tag matches that.' : s ? 'You have no tags yet. Type a name above to make your first one.' : 'You have no tags yet. Click “+ Tag” next to a show to add one.'}</div>`;
-  const b = !s && tagBox(TP.w);
-  tagPop.querySelector('.tp-f').innerHTML = `${b && on.length > 1 ? `<span class="seg-mini2"><button type="button" class="${b.tagAll ? '' : 'on'}" data-tp="any" title="Shows with at least one of these tags">Any of these</button><button type="button" class="${b.tagAll ? 'on' : ''}" data-tp="all" title="Only shows that have every one of these tags">All of these</button></span>` : ''}${b && on.length ? '<button type="button" class="btn sm ghost" data-tp="clear">Clear</button>' : ''}${allTags().length ? '<button type="button" class="btn sm ghost" data-tp="edit" title="Rename or delete tags">Edit tags</button>' : ''}<span class="spacer"></span><button type="button" class="btn sm" data-tp="done">Done</button>`;
+  box.innerHTML = rows.map((t, i) => `<label class="tp-r ${i === TP.hi && (TP.q || TP.moved) ? 'hi' : ''}"><input type="checkbox" value="${esc(t)}" ${tagHas(on, t) ? 'checked' : ''}><span>${esc(t)}</span><span class="n">${base.filter(x => tagHas(tagsOf(x), t)).length}</span></label>`).join('')
+    || `<div class="muted small tp-none">${allTags().length ? 'No tag matches that.' : 'You have no tags yet. Click a show’s name to add one.'}</div>`;
+  tagPop.querySelector('.tp-f').innerHTML = `${on.length > 1 ? `<span class="seg-mini2"><button type="button" class="${b.tagAll ? '' : 'on'}" data-tp="any" title="Shows with at least one of these tags">Any of these</button><button type="button" class="${b.tagAll ? 'on' : ''}" data-tp="all" title="Only shows that have every one of these tags">All of these</button></span>` : ''}${on.length ? '<button type="button" class="btn sm ghost" data-tp="clear">Clear</button>' : ''}${allTags().length ? '<button type="button" class="btn sm ghost" data-tp="edit" title="Rename or delete tags">Edit tags</button>' : ''}<span class="spacer"></span><button type="button" class="btn sm" data-tp="done">Done</button>`;
   if (foc !== null) { const f = [...box.querySelectorAll('input')].find(x => x.value === foc); if (f) f.focus({ preventScroll: true }); }
-  const a = TP.at, w = tagPop.offsetWidth;
-  tagPop.style.left = Math.max(8, Math.min(a.x, scrollX + document.documentElement.clientWidth - w - 8)) + 'px';
-  tagPop.style.top = (a.up ? a.top - tagPop.offsetHeight - 6 : a.bottom + 6) + 'px';
+  tagPop.style.left = Math.max(8, Math.min(TP.x, scrollX + document.documentElement.clientWidth - tagPop.offsetWidth - 8)) + 'px';
+  tagPop.style.top = TP.y + 'px';
 }
 function tagPick(t) {
-  if (TP.w) tagToggleSel(TP.w, t);
-  else { const s = findShow(TP.id), had = tagHas(tagsOf(s), t); mutate(() => { s.tags = had ? tagsOf(s).filter(x => tagKey(x) !== tagKey(t)) : [...tagsOf(s), t]; s.updatedAt = nowIso(); }, had ? `Removed “${t}” from ${s.name}` : `Tagged ${s.name} “${t}”`); }
-  const q = tagPop.querySelector('.tp-q'); if (q && TP && TP.q) { TP.q = q.value = ''; TP.hi = 0; tagPaint(); if (!matchMedia('(hover:none)').matches) q.focus({ preventScroll: true }); }
+  tagToggleSel(TP.w, t);
+  const q = tagPop.querySelector('.tp-q'); if (TP.q) { TP.q = q.value = ''; TP.hi = 0; tagPaint(); if (!matchMedia('(hover:none)').matches) q.focus({ preventScroll: true }); }
 }
 tagPop.addEventListener('change', e => { if (e.target.type === 'checkbox') tagPick(e.target.value); });
 tagPop.addEventListener('input', e => { if (e.target.matches('.tp-q')) { TP.q = e.target.value; TP.hi = 0; tagPaint(); } });
 tagPop.addEventListener('click', e => {
-  if (e.target.closest('[data-new]')) return tagPick(tagClean(TP.q));
   const b = e.target.closest('[data-tp]'); if (!b) return; const k = b.dataset.tp;
   if (k === 'done') return tagClose();
   if (k === 'edit') { tagClose(); return tagsDialog(); }
   const x = tagBox(TP.w); if (k === 'clear') x.tags = []; else x.tagAll = k === 'all'; saveUi(); render();
 });
 tagPop.addEventListener('keydown', e => {
-  if (!e.target.matches('.tp-q')) return; const rows = tagRows();
+  if (!e.target.matches('.tp-q')) return; const rows = tagMatches(allTags(), TP.q);
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (TP.q || TP.moved) TP.hi += e.key === 'ArrowDown' ? 1 : -1; TP.moved = true; tagPaint(); const h = tagPop.querySelector('.hi'); if (h) h.scrollIntoView({ block: 'nearest' }); }
-  if (e.key === 'Enter') { e.preventDefault(); if ((TP.q.trim() || TP.moved) && rows[TP.hi]) tagPick(rows[TP.hi].t); }
+  if (e.key === 'Enter') { e.preventDefault(); if ((TP.q.trim() || TP.moved) && rows[TP.hi]) tagPick(rows[TP.hi]); }
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && TP) { const back = TP.w ? `[data-act="tagMenu"][data-w="${TP.w}"]` : `[data-act="tagShow"][data-id="${TP.id}"]`; tagClose(); const b = document.querySelector(back); if (b) b.focus(); } });
-document.addEventListener('click', e => { if (TP && !e.composedPath().some(x => x === tagPop || (x.dataset && /^(tagMenu|tagShow)$/.test(x.dataset.act)) || x.id === 'toast' || (x.classList && x.classList.contains('toast')))) tagClose(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && TP) { const w = TP.w; tagClose(); const b = document.querySelector(`[data-act="tagMenu"][data-w="${w}"]`); if (b) b.focus(); } });
+document.addEventListener('click', e => { if (TP && !e.composedPath().some(x => x === tagPop || (x.dataset && x.dataset.act === 'tagMenu'))) tagClose(); });
 Object.assign(actions, {
-  tagMenu: (d, el) => tagOpen(el, { w: d.w }), tagShow: (d, el) => tagOpen(el, { id: d.id }),
+  tagMenu: (d, el) => tagOpen(el, d.w), tagsEdit: () => tagsDialog(),
   tagOff: d => { if (d.v) tagToggleSel(d.w, d.v); else { tagBox(d.w).tags = []; saveUi(); render(); } },
-  tagOnly: d => { if (!tagHas(tagSel(d.w), d.v)) tagToggleSel(d.w, d.v); },
 });
 
-/* ---------- tags inside the Add / Edit show window ---------- */
+/* ---------- tags inside the Add / Edit show window, and the prompt for new shows ---------- */
 const tagFieldHtml = s => `<div class="field"><span>Tags</span><div class="tagfield"><input type="hidden" name="tags" value="${esc(JSON.stringify(tagsOf(s)))}"><input type="text" name="tagNew" maxlength="30" autocomplete="off" aria-label="Tags" placeholder="Type a tag and press Enter, or click one below"><div class="tf-l"></div></div></div>`;
 function wireTagField(box) {
   const hid = box.querySelector('[name=tags]'), inp = box.querySelector('[name=tagNew]'), list = box.querySelector('.tf-l');
   const get = () => JSON.parse(hid.value), pool = () => { const a = allTags(); return [...a, ...get().filter(t => !tagHas(a, t))].sort(cmpStr); };
-  const match = () => { const q = tagKey(inp.value); return pool().filter(t => tagKey(t).includes(q)).sort((a, b) => tagKey(b).startsWith(q) - tagKey(a).startsWith(q) || cmpStr(a, b)); };
+  const match = () => tagMatches(pool(), inp.value);
   const paint = () => { const q = inp.value.trim(), m = match(); list.innerHTML = m.map((t, i) => `<label class="tf ${q && !i ? 'hi' : ''}"><input type="checkbox" value="${esc(t)}" ${tagHas(get(), t) ? 'checked' : ''}><span>${esc(t)}</span></label>`).join('') + (q && !tagHas(pool(), q) ? `<button type="button" class="tf ${m.length ? '' : 'hi'}" data-new="1">＋ Create “${esc(tagClean(q))}”</button>` : ''); };
   const flip = t => { if (!t) return; const l = get(); hid.value = JSON.stringify(tagHas(l, t) ? l.filter(x => tagKey(x) !== tagKey(t)) : [...l, t]); inp.value = ''; paint(); };
   inp.addEventListener('input', paint);
@@ -3999,6 +3985,24 @@ function wireTagField(box) {
 }
 /** Saved tags from that window; text still in the box counts, so it isn't lost. */
 const tagsFromForm = fd => { const l = JSON.parse(fd.tags || '[]'), t = tagClean(fd.tagNew); return t && !tagHas(l, t) ? [...l, t] : l; };
+
+/** Optional (Account & Backup → TV show tags): asks for tags when shows are added without any. `then` runs after either button. */
+const tagAskOn = () => !!C.settings.askTags;
+function tagAsk(ids, then) {
+  const l = ids.map(findShow).filter(s => s && !tagsOf(s).length);
+  if (!tagAskOn() || !l.length) return then && then();
+  if ($('#dlg').open) return $('#dlg').addEventListener('close', () => setTimeout(() => tagAsk(ids, then), 0), { once: true });
+  openDialog(`<h2>${l.length === 1 ? `Add tags to “${esc(l[0].name)}”?` : `Add tags to these ${l.length} shows?`}</h2>
+    ${l.length > 1 ? `<p class="muted" style="margin-top:-6px">The tags you pick go on all ${l.length} shows you just added.</p>` : ''}${tagFieldHtml({ tags: [] })}
+    <div class="dlg-acts"><span class="spacer"></span><button class="btn" value="skip">Skip</button><button class="btn primary" value="save">Save tags</button></div>`, (fd, how) => {
+    const tags = tagsFromForm(fd), now = l.map(s => findShow(s.id)).filter(Boolean);
+    if (how !== 'skip' && tags.length) mutate(() => now.forEach(s => { s.tags = [...tags]; s.updatedAt = nowIso(); }), `Tagged ${now.length === 1 ? `“${now[0].name}”` : now.length + ' shows'}: ${tags.join(', ')}`);
+    if (then) setTimeout(then, 0);
+  });
+}
+const tagSettingsCard = () => `<div class="card"><h3>TV show tags</h3><label class="field row" style="margin-bottom:4px"><input type="checkbox" data-change="askTags" ${tagAskOn() ? 'checked' : ''}> Ask me for tags whenever I add a show</label>
+  <p class="muted small" style="margin-top:0">You can always skip it. To change a show's tags later, click its name.</p>${allTags().length ? '<button class="btn sm" data-act="tagsEdit">Rename or delete tags…</button>' : ''}</div>`;
+changes.askTags = (v, el) => { saveSettings({ askTags: el.checked || null }); toast(el.checked ? 'You’ll be asked for tags when you add a show' : 'You won’t be asked for tags'); render(); return true; };
 
 function tagsDialog() {
   const all = allTags(), n = t => db.shows.filter(s => tagHas(tagsOf(s), t)).length;
